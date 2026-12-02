@@ -13,7 +13,7 @@
 set -euo pipefail
 
 REPO="josephwmi/fortune-cookie"
-TAG="v1.0.0"
+TAG="v1.0.1"
 BRANCH="master"
 DRY_RUN=0
 API="https://api.github.com"
@@ -26,7 +26,7 @@ release, then download it back and compare sha256.
 
 Options:
   --dry-run       print every step; no build, no deletes, no uploads
-  --tag <tag>     release tag (default v1.0.0)
+  --tag <tag>     release tag (default v1.0.1)
   --repo <r>      release repository as owner/repo
                   (default josephwmi/fortune-cookie)
   -h, --help      show this help
@@ -91,10 +91,10 @@ json_field() {
 # 1. Build.
 if [[ $DRY_RUN -eq 0 ]]; then
   [[ -x $ZEUS ]] || die "missing $ZEUS - run npm install first"
-  step "build: $ZEUS build"
-  "$ZEUS" build || die "zeus build failed, nothing was published"
+  step "build: $ZEUS build --png2vg false"
+  "$ZEUS" build --png2vg false || die "zeus build failed, nothing was published"
 else
-  step "build: $ZEUS build (dry run: skipped)"
+  step "build: $ZEUS build --png2vg false (dry run: skipped)"
 fi
 
 # 2. Newest build output, its size and sha256.

@@ -54,8 +54,12 @@ button still works.
 
 ```bash
 npm install -g @zeppos/zeus-cli
-zeus build
+zeus build --png2vg false
 ```
+
+`--png2vg false` keeps the app icon as a PNG. The default image conversion
+rewrites every PNG, icon included, into a palettised TGA that the watch's app
+list (and the simulator) cannot load, so the app shows up without an icon.
 
 The build output goes to `dist/`. Copy the resulting `.zab` file to your phone and
 open it with the Zepp app to install, or use:
