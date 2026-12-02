@@ -1,19 +1,20 @@
 # Fortune Cookie (Zepp OS / Amazfit)
 
 A small Zepp OS mini program: it shows a random saying from a JSON quote database
-and has a **NEW FORTUNE** button at the bottom for another one.
+and has a **NEW FORTUNE** button at the bottom for another one. The watch's
+SELECT key does the same as pressing the button.
 
 ## Download
 
 Install the current package from the [v1.0.0 release][release]:
 
-[**1139266-Fortune_Cookie-1.0.0-20261201192448.zab**][package] (5.3 MB)
+[**1139266-Fortune_Cookie-1.0.0-20261201201520.zab**][package] (5.5 MB)
 
 Download the `.zab`, copy it to your phone and open it with the Zepp app, or build
 the same package from source — see [Build](#build).
 
 [release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.0.0
-[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.0.0/1139266-Fortune_Cookie-1.0.0-20261201192448.zab
+[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.0.0/1139266-Fortune_Cookie-1.0.0-20261201201520.zab
 
 ## Quote database
 
@@ -40,12 +41,14 @@ database and rebuild. Three formats are accepted:
 An object may also be a category map like the classic fortune files: every
 property that holds an array of sayings is read and all of them are mixed
 together. Sayings may use `text`, `quote`, `saying` or `fortune` as the field
-name. The file
-is read in 16 KB chunks and decoded as it is read, so there is no fixed size
-limit. The whole file, its decoded text and the parsed list all live in the mini
-program's memory at once, so keep it to a few hundred kilobytes at most. If the
-file is missing or cannot be parsed, the app falls back to a few built-in sayings
-so the button still works.
+name.
+
+The file is never loaded or parsed as a whole. Each new saying reads a 2 KB
+window at a random offset and takes one of the sayings inside that window, so
+memory and work stay the same whether the database holds a hundred sayings or a
+hundred thousand, and the file can be as large as you like. If the file is
+missing or cannot be parsed, the app falls back to a few built-in sayings so the
+button still works.
 
 ## Build
 

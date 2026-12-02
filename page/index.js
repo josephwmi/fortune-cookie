@@ -1,15 +1,20 @@
 import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
-import { openAssetsSync, readSync, closeSync, O_RDONLY } from '@zos/fs'
+import { onKey, offKey, KEY_SELECT, KEY_EVENT_CLICK } from '@zos/interaction'
+import { openAssetsSync, readSync, closeSync, statAssetsSync, O_RDONLY } from '@zos/fs'
 
 // The quotes live in assets/raw/quotes.json and are read from the app's
 // read-only /assets file system root. Replace that file to change the data.
 const QUOTES_PATH = 'raw/quotes.json'
 
-// The file is read in fixed-size chunks and decoded as it goes, so its length
-// is not tied to a single buffer. The only real ceiling is the mini program's
-// memory, which holds the whole file, its decoded text and the parsed list.
-const CHUNK_SIZE = 16 * 1024
+// quotes.json is over a megabyte, far more than the watch runtime can hold (and
+// far more than it can scan at start up), so the file is never loaded, parsed or
+// walked end to end. A window of a couple of kilobytes is read from a random
+// offset and the sayings inside that window are collected, which keeps memory and
+// work constant no matter how large the database grows.
+const WINDOW_SIZE = 2048
+const MIN_QUOTE_BYTES = 40
+const MAX_QUOTE_BYTES = 1024
 
 const BACKGROUND_COLOR = 0x101014
 const ACCENT_COLOR = 0xe8a33d
@@ -28,24 +33,10 @@ const FALLBACK_QUOTES = [
 
 const EMPTY_BYTES = new Uint8Array(0)
 
-let quotes = FALLBACK_QUOTES.slice()
 let currentQuote = ''
 let quoteWidget = null
 let quoteBox = null
-
-function concatBytes(first, second) {
-  if (!first || first.length === 0) return second
-  const data = new Uint8Array(first.length + second.length)
-  for (let i = 0; i < first.length; i++) data[i] = first[i]
-  for (let i = 0; i < second.length; i++) data[first.length + i] = second[i]
-  return data
-}
-
-function copyBytes(bytes, start) {
-  const copy = new Uint8Array(bytes.length - start)
-  for (let i = start; i < bytes.length; i++) copy[i - start] = bytes[i]
-  return copy
-}
+let keyCallback = null
 
 // Decoding one character at a time leaves the runtime holding a string node per
 // character, which costs tens of megabytes on a file this size. Collecting the
@@ -63,17 +54,13 @@ function codeUnitsToString(units, length) {
   return text
 }
 
-// Decodes one chunk of UTF-8. `carry` holds the bytes of a multibyte character
-// that was cut off at the end of the previous chunk, so a character split
-// across two chunks still decodes correctly. Returns the decoded text plus the
-// bytes that must be carried into the next chunk.
-function decodeUtf8Chunk(bytes, carry) {
-  const data = carry && carry.length > 0 ? concatBytes(carry, bytes) : bytes
+// Decodes a complete run of UTF-8 bytes. The scanner never cuts a saying in the
+// middle of a character, so no carry is needed here.
+function decodeUtf8(bytes) {
   const units = []
-
   let i = 0
-  while (i < data.length) {
-    const b = data[i]
+  while (i < bytes.length) {
+    const b = bytes[i]
     if (b < 0x80) {
       units.push(b)
       i += 1
@@ -81,19 +68,17 @@ function decodeUtf8Chunk(bytes, carry) {
     }
 
     const extra = b >= 0xf0 ? 3 : b >= 0xe0 ? 2 : b >= 0xc0 ? 1 : 0
-    if (extra === 0) {
-      // Stray continuation byte: skip it instead of decoding garbage.
+    if (extra === 0 || i + extra >= bytes.length) {
       i += 1
       continue
     }
-    if (i + extra >= data.length) break // the character continues in the next chunk
 
     let point = b & (0x3f >> extra)
-    for (let j = 1; j <= extra; j++) point = (point << 6) | (data[i + j] & 0x3f)
+    for (let j = 1; j <= extra; j++) point = (point << 6) | (bytes[i + j] & 0x3f)
     i += extra + 1
 
-    if (point < 0x80 || point > 0x10ffff) continue // overlong or out of range
-    if (point >= 0xd800 && point <= 0xdfff) continue // not a valid code point
+    if (point < 0x80 || point > 0x10ffff) continue
+    if (point >= 0xd800 && point <= 0xdfff) continue
 
     if (point < 0x10000) {
       units.push(point)
@@ -102,74 +87,120 @@ function decodeUtf8Chunk(bytes, carry) {
       units.push(0xd800 + (point >> 10), 0xdc00 + (point & 0x3ff))
     }
   }
-
-  return { text: codeUnitsToString(units, units.length), carry: i < data.length ? copyBytes(data, i) : EMPTY_BYTES }
+  return codeUnitsToString(units, units.length)
 }
 
-// Accepts an array of sayings (strings, or objects with a text/quote/saying
-// field), or an object whose properties are arrays of sayings: either a single
-// { "quotes": [...] } wrapper or a category map such as the classic fortune
-// file layout { "wisdom": [...], "humor": [...] }.
-function extractQuotes(data) {
-  let list = []
-  if (Array.isArray(data)) {
-    list = data
-  } else if (data && typeof data === 'object') {
-    const keys = Object.keys(data)
-    for (let i = 0; i < keys.length; i++) {
-      const value = data[keys[i]]
-      if (!Array.isArray(value)) continue
-      for (let j = 0; j < value.length; j++) list.push(value[j])
+function unescapeJson(raw) {
+  if (raw.indexOf('\\') < 0) return raw
+  try {
+    const value = JSON.parse('"' + raw + '"')
+    if (typeof value === 'string') return value
+  } catch (error) {}
+  return raw
+}
+
+// True when the quote at `quoteIndex` is a value rather than an object key: the
+// byte before the opening quote is '[', ',' or ':', and the byte after the
+// closing quote is ',', ']' or '}'. A window that starts in the middle of a
+// saying can pair up the wrong quotes, and this check throws those pairs away;
+// it also drops keys, which are followed by ':' rather than by one of these.
+function isValueLiteral(bytes, length, quoteIndex, closeIndex) {
+  let before = quoteIndex - 1
+  while (before >= 0 && (bytes[before] === 0x20 || bytes[before] === 0x09 || bytes[before] === 0x0a || bytes[before] === 0x0d)) before -= 1
+  if (before < 0) return false
+  const open = bytes[before]
+  if (open !== 0x5b && open !== 0x2c && open !== 0x3a) return false
+
+  let after = closeIndex + 1
+  while (after < length && (bytes[after] === 0x20 || bytes[after] === 0x09 || bytes[after] === 0x0a || bytes[after] === 0x0d)) after += 1
+  if (after >= length) return false
+  return bytes[after] === 0x2c || bytes[after] === 0x5d || bytes[after] === 0x7d
+}
+
+// Collects the string literals that both start and end inside the window. A
+// literal touching either edge may be cut in half, so it is ignored. Very short
+// literals are skipped as well: category names are short, sayings are not.
+function quotesInWindow(bytes, length) {
+  const found = []
+  let start = -1
+  let escaped = false
+
+  for (let i = 0; i < length; i++) {
+    const b = bytes[i]
+    if (start < 0) {
+      if (b === 0x22) {
+        start = i + 1
+        escaped = false
+      }
+      continue
+    }
+    if (escaped) {
+      escaped = false
+      continue
+    }
+    if (b === 0x5c) {
+      escaped = true
+      continue
+    }
+    if (b === 0x22) {
+      const size = i - start
+      if (
+        start > 1 &&
+        size >= MIN_QUOTE_BYTES &&
+        size <= MAX_QUOTE_BYTES &&
+        isValueLiteral(bytes, length, start - 1, i)
+      ) {
+        const value = unescapeJson(decodeUtf8(bytes.subarray(start, i))).trim()
+        if (value) found.push(value)
+      }
+      start = -1
     }
   }
 
-  const result = []
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i]
-    if (typeof item === 'string') {
-      const text = item.trim()
-      if (text) result.push(text)
-    } else if (item && typeof item === 'object') {
-      const text = item.text || item.quote || item.saying || item.fortune
-      if (typeof text === 'string' && text.trim()) result.push(text.trim())
-    }
-  }
-  return result
+  return found
 }
 
-function loadQuotes() {
+function fallbackQuote(previous) {
+  const others = FALLBACK_QUOTES.filter((quote) => quote !== previous)
+  const pool = others.length > 0 ? others : FALLBACK_QUOTES
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
+// Reads a window of the file from a random offset and returns one of the sayings
+// inside it. `previous` is avoided so pressing the button changes the saying.
+function sampleQuote(previous) {
   let fd = -1
   try {
+    const stat = statAssetsSync({ path: QUOTES_PATH })
+    const size = stat && typeof stat.size === 'number' ? stat.size : 0
+    if (size <= WINDOW_SIZE) return fallbackQuote(previous)
+
     fd = openAssetsSync({ path: QUOTES_PATH, flag: O_RDONLY })
-    if (typeof fd !== 'number' || fd < 0) return FALLBACK_QUOTES.slice()
+    if (typeof fd !== 'number' || fd < 0) return fallbackQuote(previous)
 
-    // Read until the file reports EOF, decoding each chunk on the way. A short
-    // read is not treated as the end, so runtimes that return fewer bytes than
-    // requested still deliver the whole file.
-    const buffer = new ArrayBuffer(CHUNK_SIZE)
-    let text = ''
-    let carry = EMPTY_BYTES
+    const buffer = new ArrayBuffer(WINDOW_SIZE)
+    const bytes = new Uint8Array(buffer)
+    let lastSeen = ''
 
-    for (;;) {
-      const bytesRead = readSync({ fd, buffer })
-      if (typeof bytesRead !== 'number' || bytesRead <= 0) break
-      if (bytesRead > CHUNK_SIZE) break
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
+      const bytesRead = readSync({ fd, buffer, options: { position, length: WINDOW_SIZE } })
+      if (typeof bytesRead !== 'number' || bytesRead <= 0) continue
 
-      const piece = decodeUtf8Chunk(new Uint8Array(buffer, 0, bytesRead), carry)
-      text += piece.text
-      carry = piece.carry
+      const found = quotesInWindow(bytes, bytesRead)
+      if (found.length === 0) continue
+
+      const pick = found[Math.floor(Math.random() * found.length)]
+      lastSeen = pick
+      if (pick !== previous) {
+        closeSync(fd)
+        return pick
+      }
     }
 
     closeSync(fd)
     fd = -1
-
-    if (carry.length > 0) {
-      console.log('fortune: ' + QUOTES_PATH + ' ends inside a UTF-8 character')
-    }
-    if (text.charCodeAt(0) === 0xfeff) text = text.slice(1)
-
-    const parsed = extractQuotes(JSON.parse(text))
-    return parsed.length > 0 ? parsed : FALLBACK_QUOTES.slice()
+    return lastSeen || fallbackQuote(previous)
   } catch (error) {
     if (fd >= 0) {
       try {
@@ -177,25 +208,15 @@ function loadQuotes() {
       } catch (closeError) {}
     }
     console.log('fortune: cannot read ' + QUOTES_PATH + ' - ' + error)
-    return FALLBACK_QUOTES.slice()
+    return fallbackQuote(previous)
   }
-}
-
-function pickQuote(previous) {
-  if (quotes.length === 0) return ''
-  if (quotes.length === 1) return quotes[0]
-  let next = previous
-  for (let attempt = 0; attempt < 12 && next === previous; attempt++) {
-    next = quotes[Math.floor(Math.random() * quotes.length)]
-  }
-  return next
 }
 
 function glyphWidth(ch, size) {
   const code = ch.charCodeAt(0)
   if (code >= 0x2e80) return size
   if (ch === ' ') return size * 0.3
-  if ('iljI.,:;!\'"|`()[]'.indexOf(ch) >= 0) return size * 0.3
+  if ('iljI.,:;! \'"|`()[]'.indexOf(ch) >= 0) return size * 0.3
   if ('mwMW@%&'.indexOf(ch) >= 0) return size * 0.9
   if (code >= 0x41 && code <= 0x5a) return size * 0.62
   return size * 0.55
@@ -253,9 +274,19 @@ function fitTextSize(text, maxWidth, maxHeight, baseSize, minSize) {
   return size > minSize ? size : minSize
 }
 
+// The watch's SELECT key does the same as tapping NEW FORTUNE, so the saying can
+// be changed without reaching for the screen.
+function handleKey(key, event) {
+  if (key === KEY_SELECT && event === KEY_EVENT_CLICK) {
+    showQuote()
+    return true
+  }
+  return false
+}
+
 function showQuote() {
   if (!quoteWidget || !quoteBox) return
-  currentQuote = pickQuote(currentQuote)
+  currentQuote = sampleQuote(currentQuote)
   const textSize = fitTextSize(
     currentQuote,
     quoteBox.width,
@@ -268,7 +299,7 @@ function showQuote() {
 
 Page({
   onInit() {
-    quotes = loadQuotes()
+    currentQuote = sampleQuote('')
   },
 
   build() {
@@ -312,7 +343,7 @@ Page({
       minSize: Math.round(15 * scale),
     }
 
-    currentQuote = pickQuote('')
+    if (!currentQuote) currentQuote = sampleQuote('')
     quoteWidget = createWidget(widget.TEXT, {
       x: margin,
       y: quoteY,
@@ -332,6 +363,11 @@ Page({
       text: currentQuote,
     })
 
+    if (!keyCallback) {
+      keyCallback = handleKey
+      onKey({ callback: keyCallback })
+    }
+
     createWidget(widget.BUTTON, {
       x: margin,
       y: buttonY,
@@ -348,6 +384,10 @@ Page({
   },
 
   onDestroy() {
+    if (keyCallback) {
+      offKey({ callback: keyCallback })
+      keyCallback = null
+    }
     quoteWidget = null
     quoteBox = null
   },

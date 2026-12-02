@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // bench/load.mjs - runs the REAL page/index.js in a Node vm with mocked
-// Zepp OS modules, streaming assets/raw/quotes.json through the app's own
-// 16 KB chunked reader, and reports load/parse, build and RSS numbers.
+// Zepp OS modules and measures what the app now does at runtime: one random
+// 2 KB window read per saying, scanned as bytes and decoded one saying at a
+// time.
 //
-// Usage: node bench/load.mjs
-// Exit code 1 if the page source cannot run, no quotes load, or the
+// Usage: node bench/load.mjs [--expose-gc]
+// Exit code 1 if the page source cannot run, a sampled saying is not in the
+// real quote database, the decoder disagrees with a reference decode, or the
 // button press does not replace the saying.
 
 import fs from 'node:fs'
@@ -18,6 +20,8 @@ const root = path.resolve(here, '..')
 const pagePath = path.join(root, 'page', 'index.js')
 const quotesPath = path.join(root, 'assets', 'raw', 'quotes.json')
 
+const SAMPLE_COUNT = 300
+
 function fail(message) {
   console.error('BENCH FAILED: ' + message)
   process.exit(1)
@@ -27,57 +31,67 @@ if (!fs.existsSync(pagePath)) fail('missing ' + pagePath)
 if (!fs.existsSync(quotesPath)) fail('missing ' + quotesPath)
 
 const quotesSize = fs.statSync(quotesPath).size
+const fileBytes = fs.readFileSync(quotesPath)
+
+// --- Reference data, straight from the file ------------------------------
+
+const referenceText = new TextDecoder('utf-8').decode(fileBytes)
+const referenceJson = JSON.parse(referenceText)
+const referenceQuotes = []
+for (const value of Object.values(
+  Array.isArray(referenceJson) ? { quotes: referenceJson } : referenceJson
+)) {
+  if (!Array.isArray(value)) continue
+  for (const item of value) {
+    if (typeof item === 'string' && item.trim()) referenceQuotes.push(item.trim())
+    else if (item && typeof item === 'object') {
+      const text = item.text || item.quote || item.saying || item.fortune
+      if (typeof text === 'string' && text.trim()) referenceQuotes.push(text.trim())
+    }
+  }
+}
+if (referenceQuotes.length === 0) fail('no quotes found in the reference file')
+const referenceSet = new Set(referenceQuotes)
 
 // --- Zepp OS mocks -------------------------------------------------------
 
-let bytesRead = 0
 let readCalls = 0
+let bytesRead = 0
+let positionReads = 0
 let peakHeap = 0
-const widgets = []
 
-const enumMock = (prefix) =>
-  new Proxy(
-    {},
-    {
-      get: (_target, key) => prefix + '.' + String(key),
-    }
-  )
+const enumMock = (prefix) => new Proxy({}, { get: (_t, key) => prefix + '.' + String(key) })
 
-const createWidget = (type, props) => {
-  const node = {
-    type,
-    props: { ...props },
-    setProperty(name, value) {
-      this.props[name] = value
-    },
-  }
-  widgets.push(node)
-  return node
-}
+const createWidget = (type, props) => ({
+  type,
+  props: { ...props },
+  setProperty(name, value) {
+    this.props[name] = value
+  },
+})
 
-const openAssetsSync = ({ path: assetPath }) => {
-  // page/index.js asks for 'raw/quotes.json', relative to /assets.
-  const absolute = path.join(root, 'assets', String(assetPath))
-  return fs.openSync(absolute, 'r')
-}
+const openAssetsSync = ({ path: assetPath }) => fs.openSync(path.join(root, 'assets', String(assetPath)), 'r')
 
-// readSync is called once per chunk, so sampling the heap here catches the peak
-// the loader reaches while it is decoding, not just where it ends up.
-const readSync = ({ fd, buffer }) => {
+// The page reads windows at explicit positions; the mock must honour the
+// position the same way the watch file API does.
+const readSync = ({ fd, buffer, options }) => {
   const view = new Uint8Array(buffer)
-  const count = fs.readSync(fd, view, 0, view.length, null)
-  bytesRead += count
+  const length = options && typeof options.length === 'number' ? options.length : view.length
+  const position = options && typeof options.position === 'number' ? options.position : null
+  const count = fs.readSync(fd, view, 0, length, position)
   readCalls += 1
+  bytesRead += count
+  if (position !== null) positionReads += 1
   const used = process.memoryUsage().heapUsed
   if (used > peakHeap) peakHeap = used
   return count
 }
 
-const closeSync = (fd) => {
-  fs.closeSync(fd)
-}
-
+const closeSync = (fd) => fs.closeSync(fd)
+const statAssetsSync = ({ path: assetPath }) => fs.statSync(path.join(root, 'assets', String(assetPath)))
 const getDeviceInfo = () => ({ width: 480, height: 480 })
+const onKey = () => {}
+const offKey = () => {}
 
 let pageConfig = null
 const Page = (config) => {
@@ -88,20 +102,17 @@ const Page = (config) => {
 
 const source = fs.readFileSync(pagePath, 'utf8')
 const stripped = source.replace(/^import\b.*$/gm, '')
-if (stripped === source) {
-  console.warn('warning: no import lines were stripped; page source may have changed')
-}
+if (stripped === source) console.warn('warning: no import lines were stripped; page source may have changed')
 
-// Expose the module's own lexical bindings for inspection, so we read the
-// real `quotes`/`currentQuote`/`showQuote` rather than a copy.
 const instrumented =
   stripped +
   '\n;globalThis.__fortuneProbe = {' +
-  '\n  count: () => quotes.length,' +
-  '\n  samples: () => quotes.slice(0, 3),' +
   '\n  current: () => currentQuote,' +
   '\n  press: () => showQuote(),' +
-  '\n  decode: (bytes, carry) => decodeUtf8Chunk(bytes, carry),' +
+  '\n  sample: (previous) => sampleQuote(previous || ""),' +
+  '\n  decode: (bytes) => decodeUtf8(bytes),' +
+  '\n  window: (bytes, length) => quotesInWindow(bytes, length),' +
+  '\n  handleKey: (key, event) => handleKey(key, event),' +
   '\n};'
 
 const sandbox = {
@@ -116,26 +127,27 @@ const sandbox = {
   openAssetsSync,
   readSync,
   closeSync,
+  statAssetsSync,
+  onKey,
+  offKey,
+  KEY_SELECT: 13,
+  KEY_EVENT_CLICK: 1,
   O_RDONLY: 0,
 }
 
 const rssBefore = process.memoryUsage().rss
-const evaluateStart = performance.now()
 try {
-  vm.runInContext(instrumented, vm.createContext(sandbox), {
-    filename: pagePath,
-    timeout: 60000,
-  })
+  vm.runInContext(instrumented, vm.createContext(sandbox), { filename: pagePath, timeout: 60000 })
 } catch (error) {
   fail('cannot evaluate page/index.js - ' + (error && error.message ? error.message : error))
 }
-const evaluateMs = performance.now() - evaluateStart
-
+const probe = sandbox.__fortuneProbe
+if (!probe) fail('probe was not attached to the vm context')
 if (!pageConfig || typeof pageConfig.onInit !== 'function' || typeof pageConfig.build !== 'function') {
   fail('page/index.js did not register a Page with onInit/build')
 }
 
-// --- Measure onInit (load + decode + JSON parse) and build ----------------
+// --- Start up ------------------------------------------------------------
 
 peakHeap = process.memoryUsage().heapUsed
 const heapBeforeInit = peakHeap
@@ -158,42 +170,51 @@ try {
 const buildMs = performance.now() - buildStart
 const rssAfterBuild = process.memoryUsage().rss
 
-const probe = sandbox.__fortuneProbe
-if (!probe) fail('probe was not attached to the vm context')
+if (!probe.current()) fail('onInit left the saying empty')
 
-// --- Decoded output must match a reference UTF-8 decode ------------------
+// --- Byte decoder must agree with a reference UTF-8 decode ---------------
+// The scanner only ever hands the decoder complete literals, so decoding the
+// whole file exercises the same code path across every multibyte sequence.
 
-const fileBytes = fs.readFileSync(quotesPath)
-const reference = new TextDecoder('utf-8').decode(fileBytes)
+const decodedWhole = probe.decode(new Uint8Array(fileBytes))
+if (decodedWhole.length !== referenceText.length) {
+  fail('decoded ' + decodedWhole.length + ' chars, reference has ' + referenceText.length)
+}
+if (decodedWhole !== referenceText) fail('decoded text differs from the reference UTF-8 decode')
+
+// --- A sample must be a real saying --------------------------------------
+
 if (typeof global.gc === 'function') global.gc()
-const decodeStartHeap = process.memoryUsage().heapUsed
-const decodedParts = []
-let decodedCarry = new Uint8Array(0)
-let decodePeak = 0
-for (let offset = 0; offset < fileBytes.length; offset += 16384) {
-  const length = Math.min(16384, fileBytes.length - offset)
-  const slice = new Uint8Array(fileBytes.buffer, fileBytes.byteOffset + offset, length)
-  const piece = probe.decode(slice, decodedCarry)
-  decodedParts.push(piece.text)
-  decodedCarry = piece.carry
-  // With --expose-gc we can tell live memory apart from not-yet-collected
-  // garbage: collect first, then sample. Without it the raw sampled peak
-  // above is all we can report.
+const sampleStartHeap = process.memoryUsage().heapUsed
+const sampleStart = performance.now()
+const samples = []
+let samplePeak = 0
+for (let i = 0; i < SAMPLE_COUNT; i++) {
+  const value = probe.sample(samples.length ? samples[samples.length - 1] : '')
+  if (typeof value !== 'string' || !value) fail('sampleQuote returned ' + JSON.stringify(value))
+  if (!referenceSet.has(value)) fail('sampled text is not a saying in the file: ' + JSON.stringify(value))
+  if (samples.length && samples[samples.length - 1] === value) fail('sampleQuote repeated the previous saying: ' + value)
+  samples.push(value)
   if (typeof global.gc === 'function') global.gc()
-  const liveUsed = process.memoryUsage().heapUsed
-  if (liveUsed > decodePeak) decodePeak = liveUsed
+  const live = process.memoryUsage().heapUsed
+  if (live > samplePeak) samplePeak = live
 }
-const decoded = decodedParts.join('')
-if (decoded.length !== reference.length) {
-  fail('decoded ' + decoded.length + ' chars, reference has ' + reference.length)
-}
-if (decoded !== reference) fail('decoded text differs from the reference UTF-8 decode')
-if (decodedCarry.length !== 0) fail('decoder left ' + decodedCarry.length + ' bytes carried at end of file')
+const sampleMs = (performance.now() - sampleStart) / SAMPLE_COUNT
 
-const count = probe.count()
-const samples = probe.samples()
+// The window scanner must also find sayings directly, and never a category
+// key or other object key from the file.
+const windowChecks = 40
+for (let i = 0; i < windowChecks; i++) {
+  const position = Math.floor(Math.random() * (fileBytes.length - 2048))
+  const slice = new Uint8Array(fileBytes.buffer, fileBytes.byteOffset + position, 2048)
+  for (const value of probe.window(slice, slice.length)) {
+    if (!referenceSet.has(value)) fail('quotesInWindow returned a non-saying: ' + JSON.stringify(value))
+  }
+}
+
+// --- The button press must change the saying -----------------------------
+
 const beforePress = probe.current()
-
 let changed = false
 try {
   probe.press()
@@ -201,48 +222,62 @@ try {
 } catch (error) {
   fail('showQuote threw - ' + (error && error.message ? error.message : error))
 }
+if (!changed) fail('the NEW FORTUNE button did not change the saying')
+if (!referenceSet.has(probe.current())) fail('after the press the saying is not in the file')
+
+const presses = 20
+const seen = new Set()
+for (let i = 0; i < presses; i++) {
+  probe.press()
+  seen.add(probe.current())
+}
+
+// The SELECT key must take the same path as the button.
+const keyCurrentBefore = probe.current()
+const keyHandled = probe.handleKey(13, 1)
+const keyChanged = probe.current() !== keyCurrentBefore
 
 // --- Report --------------------------------------------------------------
 
 const mb = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + ' MB'
 const trim = (text, max) => (text.length > max ? text.slice(0, max - 1) + '...' : text)
 
-console.log('Fortune Cookie - page/index.js load benchmark')
+console.log('Fortune Cookie - page/index.js runtime benchmark')
 console.log('  page source     ' + pagePath)
 console.log('  quotes file     ' + quotesPath + ' (' + quotesSize + ' bytes)')
-console.log('  chunks read     ' + readCalls + ' x 16 KB via the app readSync')
-console.log('  bytes read      ' + bytesRead + ' (file ' + quotesSize + ')')
-console.log('  quotes loaded   ' + count)
-console.log('  samples:')
-for (const sample of samples) console.log('    - ' + trim(sample, 90))
-console.log('  evaluate page   ' + evaluateMs.toFixed(1) + ' ms (strip imports + vm compile)')
-console.log('  onInit          ' + initMs.toFixed(1) + ' ms (read + decode + JSON.parse + extract)')
-console.log('  decoded chars   ' + decoded.length + ' (identical to a reference UTF-8 decode)')
-if (typeof global.gc === 'function') {
-  console.log(
-    '  decode live pk  ' + mb(decodePeak - decodeStartHeap) + ' over baseline (GC-sampled, decoder replayed over the file)'
-  )
-} else {
-  console.log('  decode live pk  n/a (run with --expose-gc to sample live memory)')
-}
+console.log('  sayings in file ' + referenceQuotes.length + ' (reference JSON parse)')
+console.log('  read calls      ' + readCalls + ' (' + positionReads + ' with an explicit position)')
+console.log('  bytes read      ' + bytesRead + ' (never the whole file: ' + quotesSize + ')')
+console.log('  per reading     ' + (readCalls / (SAMPLE_COUNT + 1)).toFixed(2) + ' x 2 KB windows')
+console.log('  first saying    ' + trim(beforePress, 90))
+console.log('  after button    ' + trim(probe.current(), 90))
+console.log('  evaluate page   ' + initMs.toFixed(2) + ' ms for onInit')
+console.log('  sample average  ' + sampleMs.toFixed(2) + ' ms per saying (Node, ' + SAMPLE_COUNT + ' samples)')
 console.log('  build           ' + buildMs.toFixed(1) + ' ms (create widgets)')
+if (typeof global.gc === 'function') {
+  console.log('  sample live pk  ' + mb(samplePeak - sampleStartHeap) + ' over baseline (GC-sampled over ' + SAMPLE_COUNT + ' reads)')
+} else {
+  console.log('  sample live pk  n/a (run with --expose-gc to sample live memory)')
+}
 console.log('  rss before      ' + mb(rssBefore))
 console.log('  rss after init  ' + mb(rssAfterInit))
 console.log('  heap before     ' + mb(heapBeforeInit))
-console.log('  heap peak       ' + mb(peakHeap) + ' (sampled per 16 KB chunk during onInit)')
+console.log('  heap peak       ' + mb(peakHeap) + ' (sampled per window read)')
 console.log('  heap after init ' + mb(heapAfterInit) + ' (delta ' + mb(heapAfterInit - heapBeforeInit) + ')')
 console.log('  rss after build ' + mb(rssAfterBuild))
 console.log('  rss delta       ' + mb(rssAfterBuild - rssBefore))
-console.log('  new fortune     ' + (changed ? 'changed the saying' : 'DID NOT change'))
+console.log('  button press    ' + (changed ? 'changed the saying' : 'DID NOT change'))
+console.log('  ' + presses + ' presses     ' + seen.size + ' distinct sayings')
+console.log('  select key      ' + (keyHandled && keyChanged ? 'changed the saying' : 'DID NOT change'))
 console.log('')
 console.log(
   'Note: Node ' +
     process.version +
-    ' V8 on a desktop CPU. The watch runs this code in the mini program JS engine with a much slower CPU and a small heap, and reads from flash rather than disk, so treat these numbers as the cost of the code, not device latency.'
+    ' V8 on a desktop CPU, reading from disk. The watch runs this code in its mini program JS engine with a slower CPU and a small heap, but the point of the window reader is that cost and memory no longer depend on the size of quotes.json.'
 )
 
-if (bytesRead !== quotesSize) fail('read ' + bytesRead + ' of ' + quotesSize + ' bytes')
-if (count === 0) fail('no quotes were loaded from the real file (fallback list may have been used)')
-if (!changed) fail('the NEW FORTUNE button did not change the saying')
+if (bytesRead >= quotesSize) fail('the app read the whole file; it should only read windows')
+if (seen.size < 2) fail('pressing NEW FORTUNE always produced the same saying')
+if (!keyHandled) fail('the SELECT key was not consumed by the page')
 
 console.log('BENCH OK')
