@@ -61,7 +61,7 @@ TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/fortune-release.XXXXXX") || die "cannot cre
 cleanup() { rm -rf "$TMP_DIR"; }
 trap cleanup EXIT
 
-ZEUS="node_modules/.bin/zeus"
+BUILD="scripts/build.sh"
 TOKEN=""
 API_VERSION_HEADER="X-GitHub-Api-Version: 2022-11-28"
 
@@ -90,11 +90,11 @@ json_field() {
 
 # 1. Build.
 if [[ $DRY_RUN -eq 0 ]]; then
-  [[ -x $ZEUS ]] || die "missing $ZEUS - run npm install first"
-  step "build: $ZEUS build --png2vg false"
-  "$ZEUS" build --png2vg false || die "zeus build failed, nothing was published"
+  [[ -x $BUILD ]] || die "missing $BUILD - it wraps zeus build --png2vg false"
+  step "build: $BUILD"
+  "$BUILD" || die "the build failed, nothing was published"
 else
-  step "build: $ZEUS build --png2vg false (dry run: skipped)"
+  step "build: $BUILD (dry run: skipped)"
 fi
 
 # 2. Newest build output, its size and sha256.

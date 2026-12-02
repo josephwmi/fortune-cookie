@@ -53,21 +53,26 @@ button still works.
 ## Build
 
 ```bash
-npm install -g @zeppos/zeus-cli
-zeus build --png2vg false
+scripts/build.sh
 ```
 
-`--png2vg false` keeps the app icon as a PNG. The default image conversion
-rewrites every PNG, icon included, into a palettised TGA that the watch's app
-list (and the simulator) cannot load, so the app shows up without an icon.
+The script runs `zeus build --png2vg false`. That flag is required: the default
+image conversion rewrites every PNG, the app icon included, into a palettised
+TGA that the watch's app list and the simulator cannot decode, so the app shows
+up without an icon. Build through the script rather than calling `zeus build` or
+`zeus dev` directly — both use the default conversion and produce that iconless
+package.
 
 The build output goes to `dist/`. Copy the resulting `.zab` file to your phone and
 open it with the Zepp app to install, or use:
 
 ```bash
-zeus dev       # build and run in the simulator
 zeus preview   # show a QR code to install on a real watch
 ```
+
+To try the app in the simulator, build with `scripts/build.sh` and install the
+resulting `.zab` (or the per-device `device.zip` inside it); `zeus dev` would
+rebuild it with the icon-breaking conversion.
 
 The app ID (`1139266`) is set in `app.json` under `app.appId`.
 
@@ -77,4 +82,4 @@ The app ID (`1139266`) is set in `app.json` under `app.appId`.
 - `app.js` — app entry point.
 - `page/index.js` — the page: reads the quotes, draws the text and the button.
 - `assets/raw/quotes.json` — the quote database.
-- `assets/watch/icon.png` — app icon.
+- `assets/watch/icon.png` — app icon (248×248 PNG; the build scales it to each device's icon size).
