@@ -113,6 +113,12 @@ SHA=$(sha256sum "$ZAB" | cut -d' ' -f1)
 step "package: $NAME ($SIZE bytes)"
 step "local sha256: $SHA"
 
+# The package must carry a PNG icon, whatever produced it.
+if [[ $DRY_RUN -eq 0 ]]; then
+  step "check icon: PNG in every device package"
+  node scripts/check-icon.mjs "$ZAB" || die "the package has no PNG icon, nothing was published"
+fi
+
 # 3. App id from the built file name, cross-checked against app.json.
 BASE=${NAME%.zab}
 APP_ID=${BASE%%-*}

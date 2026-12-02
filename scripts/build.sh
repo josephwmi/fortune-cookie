@@ -25,4 +25,8 @@ else
   exit 1
 fi
 
-exec "$ZEUS" build --png2vg false "$@"
+"$ZEUS" build --png2vg false "$@"
+
+# Fail the build if the packaged icon is not a PNG, so a zeus update or a
+# renamed flag cannot silently ship the iconless package again.
+node "$ROOT/scripts/check-icon.mjs"

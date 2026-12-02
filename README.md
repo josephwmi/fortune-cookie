@@ -63,6 +63,11 @@ up without an icon. Build through the script rather than calling `zeus build` or
 `zeus dev` directly — both use the default conversion and produce that iconless
 package.
 
+After the build, `scripts/build.sh` opens every device package in the new `.zab`
+and fails if `assets/icon.png` is not a PNG, so an updated zeus or a renamed flag
+cannot quietly bring the iconless package back. The publish script runs the same
+check on the package it is about to upload.
+
 The build output goes to `dist/`. Copy the resulting `.zab` file to your phone and
 open it with the Zepp app to install, or use:
 
