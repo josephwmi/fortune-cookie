@@ -1,0 +1,39 @@
+name: Release
+
+# Build the tagged package the same way a local release does, then refuse to
+# keep a package whose icon is not a PNG.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build and check the package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # There is no package.json to pin the CLI, so name the version the local
+      # builds use.
+      - name: Install zeus
+        run: npm install -g @zeppos/zeus-cli@1.10.3
+
+      # scripts/build.sh forces --png2vg false and then checks the packaged
+      # icon itself, so the build fails here on an iconless package.
+      - name: Build the package
+        run: bash scripts/build.sh
+
+      # Run the check on its own too, so the failing step is explicit in the
+      # log even if the build script ever stops calling it.
+      - name: Check the packaged icon is a PNG
+        run: node scripts/check-icon.mjs
