@@ -47,19 +47,35 @@ function copyBytes(bytes, start) {
   return copy
 }
 
+// Decoding one character at a time leaves the runtime holding a string node per
+// character, which costs tens of megabytes on a file this size. Collecting the
+// code units and converting them in batches keeps the live set close to the
+// decoded text itself.
+const CODE_UNITS_PER_BATCH = 2048
+
+function codeUnitsToString(units, length) {
+  if (length === 0) return ''
+  let text = ''
+  for (let start = 0; start < length; start += CODE_UNITS_PER_BATCH) {
+    const end = start + CODE_UNITS_PER_BATCH < length ? start + CODE_UNITS_PER_BATCH : length
+    text += String.fromCharCode.apply(null, units.slice(start, end))
+  }
+  return text
+}
+
 // Decodes one chunk of UTF-8. `carry` holds the bytes of a multibyte character
 // that was cut off at the end of the previous chunk, so a character split
 // across two chunks still decodes correctly. Returns the decoded text plus the
 // bytes that must be carried into the next chunk.
 function decodeUtf8Chunk(bytes, carry) {
   const data = carry && carry.length > 0 ? concatBytes(carry, bytes) : bytes
+  const units = []
 
-  let text = ''
   let i = 0
   while (i < data.length) {
     const b = data[i]
     if (b < 0x80) {
-      text += String.fromCharCode(b)
+      units.push(b)
       i += 1
       continue
     }
@@ -80,15 +96,14 @@ function decodeUtf8Chunk(bytes, carry) {
     if (point >= 0xd800 && point <= 0xdfff) continue // not a valid code point
 
     if (point < 0x10000) {
-      text += String.fromCharCode(point)
+      units.push(point)
     } else {
       point -= 0x10000
-      text += String.fromCharCode(0xd800 + (point >> 10))
-      text += String.fromCharCode(0xdc00 + (point & 0x3ff))
+      units.push(0xd800 + (point >> 10), 0xdc00 + (point & 0x3ff))
     }
   }
 
-  return { text, carry: i < data.length ? copyBytes(data, i) : EMPTY_BYTES }
+  return { text: codeUnitsToString(units, units.length), carry: i < data.length ? copyBytes(data, i) : EMPTY_BYTES }
 }
 
 // Accepts an array of sayings (strings, or objects with a text/quote/saying

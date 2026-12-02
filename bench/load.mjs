@@ -32,6 +32,7 @@ const quotesSize = fs.statSync(quotesPath).size
 
 let bytesRead = 0
 let readCalls = 0
+let peakHeap = 0
 const widgets = []
 
 const enumMock = (prefix) =>
@@ -60,11 +61,15 @@ const openAssetsSync = ({ path: assetPath }) => {
   return fs.openSync(absolute, 'r')
 }
 
+// readSync is called once per chunk, so sampling the heap here catches the peak
+// the loader reaches while it is decoding, not just where it ends up.
 const readSync = ({ fd, buffer }) => {
   const view = new Uint8Array(buffer)
   const count = fs.readSync(fd, view, 0, view.length, null)
   bytesRead += count
   readCalls += 1
+  const used = process.memoryUsage().heapUsed
+  if (used > peakHeap) peakHeap = used
   return count
 }
 
@@ -96,6 +101,7 @@ const instrumented =
   '\n  samples: () => quotes.slice(0, 3),' +
   '\n  current: () => currentQuote,' +
   '\n  press: () => showQuote(),' +
+  '\n  decode: (bytes, carry) => decodeUtf8Chunk(bytes, carry),' +
   '\n};'
 
 const sandbox = {
@@ -131,6 +137,8 @@ if (!pageConfig || typeof pageConfig.onInit !== 'function' || typeof pageConfig.
 
 // --- Measure onInit (load + decode + JSON parse) and build ----------------
 
+peakHeap = process.memoryUsage().heapUsed
+const heapBeforeInit = peakHeap
 const initStart = performance.now()
 try {
   pageConfig.onInit()
@@ -138,6 +146,7 @@ try {
   fail('onInit threw - ' + (error && error.message ? error.message : error))
 }
 const initMs = performance.now() - initStart
+const heapAfterInit = process.memoryUsage().heapUsed
 const rssAfterInit = process.memoryUsage().rss
 
 const buildStart = performance.now()
@@ -151,6 +160,35 @@ const rssAfterBuild = process.memoryUsage().rss
 
 const probe = sandbox.__fortuneProbe
 if (!probe) fail('probe was not attached to the vm context')
+
+// --- Decoded output must match a reference UTF-8 decode ------------------
+
+const fileBytes = fs.readFileSync(quotesPath)
+const reference = new TextDecoder('utf-8').decode(fileBytes)
+if (typeof global.gc === 'function') global.gc()
+const decodeStartHeap = process.memoryUsage().heapUsed
+const decodedParts = []
+let decodedCarry = new Uint8Array(0)
+let decodePeak = 0
+for (let offset = 0; offset < fileBytes.length; offset += 16384) {
+  const length = Math.min(16384, fileBytes.length - offset)
+  const slice = new Uint8Array(fileBytes.buffer, fileBytes.byteOffset + offset, length)
+  const piece = probe.decode(slice, decodedCarry)
+  decodedParts.push(piece.text)
+  decodedCarry = piece.carry
+  // With --expose-gc we can tell live memory apart from not-yet-collected
+  // garbage: collect first, then sample. Without it the raw sampled peak
+  // above is all we can report.
+  if (typeof global.gc === 'function') global.gc()
+  const liveUsed = process.memoryUsage().heapUsed
+  if (liveUsed > decodePeak) decodePeak = liveUsed
+}
+const decoded = decodedParts.join('')
+if (decoded.length !== reference.length) {
+  fail('decoded ' + decoded.length + ' chars, reference has ' + reference.length)
+}
+if (decoded !== reference) fail('decoded text differs from the reference UTF-8 decode')
+if (decodedCarry.length !== 0) fail('decoder left ' + decodedCarry.length + ' bytes carried at end of file')
 
 const count = probe.count()
 const samples = probe.samples()
@@ -179,9 +217,20 @@ console.log('  samples:')
 for (const sample of samples) console.log('    - ' + trim(sample, 90))
 console.log('  evaluate page   ' + evaluateMs.toFixed(1) + ' ms (strip imports + vm compile)')
 console.log('  onInit          ' + initMs.toFixed(1) + ' ms (read + decode + JSON.parse + extract)')
+console.log('  decoded chars   ' + decoded.length + ' (identical to a reference UTF-8 decode)')
+if (typeof global.gc === 'function') {
+  console.log(
+    '  decode live pk  ' + mb(decodePeak - decodeStartHeap) + ' over baseline (GC-sampled, decoder replayed over the file)'
+  )
+} else {
+  console.log('  decode live pk  n/a (run with --expose-gc to sample live memory)')
+}
 console.log('  build           ' + buildMs.toFixed(1) + ' ms (create widgets)')
 console.log('  rss before      ' + mb(rssBefore))
 console.log('  rss after init  ' + mb(rssAfterInit))
+console.log('  heap before     ' + mb(heapBeforeInit))
+console.log('  heap peak       ' + mb(peakHeap) + ' (sampled per 16 KB chunk during onInit)')
+console.log('  heap after init ' + mb(heapAfterInit) + ' (delta ' + mb(heapAfterInit - heapBeforeInit) + ')')
 console.log('  rss after build ' + mb(rssAfterBuild))
 console.log('  rss delta       ' + mb(rssAfterBuild - rssBefore))
 console.log('  new fortune     ' + (changed ? 'changed the saying' : 'DID NOT change'))
