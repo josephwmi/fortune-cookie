@@ -50,8 +50,7 @@ zeus dev       # build and run in the simulator
 zeus preview   # show a QR code to install on a real watch
 ```
 
-Before publishing to the Zepp store, replace the placeholder `appId`
-(`1000000`) in `app.json` with the app ID assigned in the developer console.
+The app ID (`1139266`) is set in `app.json` under `app.appId`.
 
 ## Layout
 
