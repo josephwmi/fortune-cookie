@@ -3,6 +3,18 @@
 A small Zepp OS mini program: it shows a random saying from a JSON quote database
 and has a **NEW FORTUNE** button at the bottom for another one.
 
+## Download
+
+Install the current package from the [v1.0.0 release][release]:
+
+[**1139266-Fortune_Cookie-1.0.0-20261201190409.zab**][package] (5.3 MB)
+
+Download the `.zab`, copy it to your phone and open it with the Zepp app, or build
+the same package from source — see [Build](#build).
+
+[release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.0.0
+[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.0.0/1139266-Fortune_Cookie-1.0.0-20261201190409.zab
+
 ## Quote database
 
 Quotes are bundled as `assets/raw/quotes.json` and read at runtime from the app's
