@@ -500,17 +500,29 @@ Page({
     const width = info.width
     const height = info.height
     const scale = width / 480
+    // Round screens clip a rectangle near the corners, so the title is centred
+    // on the whole screen (instead of the space left of the page indicator) and
+    // the button is narrower and higher, keeping its ends inside the circle.
+    const round = info.screenShape ? info.screenShape !== 'square' : width === height
 
     const margin = Math.round(30 * scale)
     const buttonHeight = Math.round(72 * scale)
-    const buttonY = height - Math.round(24 * scale) - buttonHeight
+    const quoteWidth = width - margin * 2
+    const buttonWidth = round ? Math.round(quoteWidth * 0.72) : quoteWidth
+    const buttonX = round ? Math.round((width - buttonWidth) / 2) : margin
+    let buttonY = height - Math.round(24 * scale) - buttonHeight
+    if (round) {
+      const radius = width / 2
+      const half = buttonWidth / 2
+      const bottom = radius + Math.sqrt(radius * radius - half * half) - 3 * scale
+      buttonY = Math.round(bottom) - buttonHeight
+    }
     const headerHeight = Math.round(24 * scale)
     const headerY = Math.round(26 * scale)
     const quoteY = headerY + headerHeight + Math.round(12 * scale)
     // Leave room between the attribution's last line and the button, so a
     // two-line source cannot touch the button's edge.
     const quoteBottom = buttonY - Math.round(26 * scale)
-    const quoteWidth = width - margin * 2
     const sourceSize = Math.round(16 * scale)
 
     try {
@@ -528,9 +540,9 @@ Page({
     })
 
     createWidget(widget.TEXT, {
-      x: margin,
+      x: round ? 0 : margin,
       y: headerY,
-      w: quoteWidth - Math.round(96 * scale),
+      w: round ? width : quoteWidth - Math.round(96 * scale),
       h: headerHeight,
       color: ACCENT_COLOR,
       text_size: Math.round(19 * scale),
@@ -599,9 +611,9 @@ Page({
     }
 
     buttonBox = {
-      x: margin,
+      x: buttonX,
       y: buttonY,
-      w: quoteWidth,
+      w: buttonWidth,
       h: buttonHeight,
       radius: Math.round(buttonHeight / 2),
       textSize: Math.round(26 * scale),
