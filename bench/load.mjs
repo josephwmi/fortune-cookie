@@ -10,6 +10,7 @@
 // button press does not replace the saying.
 
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { performance } from 'node:perf_hooks'
@@ -77,7 +78,9 @@ const createWidget = (type, props) => {
   return widget
 }
 
-const openAssetsSync = ({ path: assetPath }) => fs.openSync(path.join(root, 'assets', String(assetPath)), 'r')
+let assetRoot = path.join(root, 'assets')
+
+const openAssetsSync = ({ path: assetPath }) => fs.openSync(path.join(assetRoot, String(assetPath)), 'r')
 
 // The page reads windows at explicit positions; the mock must honour the
 // position the same way the watch file API does.
@@ -95,7 +98,7 @@ const readSync = ({ fd, buffer, options }) => {
 }
 
 const closeSync = (fd) => fs.closeSync(fd)
-const statAssetsSync = ({ path: assetPath }) => fs.statSync(path.join(root, 'assets', String(assetPath)))
+const statAssetsSync = ({ path: assetPath }) => fs.statSync(path.join(assetRoot, String(assetPath)))
 const getDeviceInfo = () => ({ width: 480, height: 480 })
 const onKey = () => {}
 const offKey = () => {}
@@ -281,6 +284,60 @@ const keyCurrentBefore = probe.current()
 const keyPageBefore = probe.page()
 const keyHandled = probe.handleKey(13, 1)
 const keyChanged = probe.page() !== keyPageBefore || probe.current() !== keyCurrentBefore
+
+// --- Small databases -------------------------------------------------------
+// A custom database can be smaller than one read window. It must yield its own
+// sayings, not the built-in fallback list, and a window that begins inside a
+// saying must still find the sayings after it.
+
+const FALLBACK_SET = new Set([
+  'A pleasant surprise is waiting for you.',
+  'Good things come to those who keep moving.',
+  'Your hard work will soon pay off.',
+  'The best view comes after the hardest climb.',
+])
+
+const smallResults = []
+function smallDatabase(label, contents) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fortune-db-'))
+  fs.mkdirSync(path.join(dir, 'raw'), { recursive: true })
+  const file = path.join(dir, 'raw', 'quotes.json')
+  fs.writeFileSync(file, contents)
+  const size = fs.statSync(file).size
+  const expected = new Set(JSON.parse(contents))
+  assetRoot = dir
+  try {
+    for (let i = 0; i < 40; i++) {
+      const value = probe.sample('')
+      if (FALLBACK_SET.has(value)) fail(label + ': showed the built-in fallback saying')
+      if (!expected.has(value)) {
+        fail(label + ': sampled ' + JSON.stringify(String(value).slice(0, 40)) + ', which is not in the database')
+      }
+    }
+  } finally {
+    assetRoot = path.join(root, 'assets')
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+  smallResults.push(label + ' (' + size + ' bytes)')
+}
+
+const shortSayings = []
+for (let n = 1; n <= 8; n++) shortSayings.push('Small database saying number ' + n + ', short but real.')
+smallDatabase('under one window', JSON.stringify(shortSayings, null, 2) + '\n')
+
+const exact = JSON.stringify(shortSayings, null, 2) + '\n'
+const atWindow = exact + ' '.repeat(2048 - Buffer.byteLength(exact))
+smallDatabase('exactly one window', atWindow)
+
+// 40 copies of a 105-byte saying: almost every 2 KB window begins inside a
+// saying, which used to leave the quote scanner off by one and find nothing.
+const repeated = []
+for (let n = 0; n < 40; n++) {
+  repeated.push('A short fortune. -- Ada Lovelace, notes on the Analytical Engine, Turin, 1843, translated from the French')
+}
+smallDatabase('windows starting inside a saying', JSON.stringify(repeated, null, 2) + '\n')
+
+console.log('  small databases  ' + smallResults.join(', '))
 
 // --- Report --------------------------------------------------------------
 

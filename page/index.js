@@ -116,14 +116,26 @@ function unescapeJson(raw) {
   return raw
 }
 
+function isSpaceByte(b) {
+  return b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d
+}
+
+// A value literal can only begin after '[', ',' or ':' (whitespace aside): a
+// key begins after '{' and ends before ':' instead.
+function isValueStart(bytes, quoteIndex) {
+  let before = quoteIndex - 1
+  while (before >= 0 && isSpaceByte(bytes[before])) before -= 1
+  if (before < 0) return false
+  const open = bytes[before]
+  return open === 0x5b || open === 0x2c || open === 0x3a
+}
+
 // True when the quote at `quoteIndex` is a value rather than an object key: the
 // byte before the opening quote is '[', ',' or ':', and the byte after the
-// closing quote is ',', ']' or '}'. A window that starts in the middle of a
-// saying can pair up the wrong quotes, and this check throws those pairs away;
-// it also drops keys, which are followed by ':' rather than by one of these.
+// closing quote is ',', ']' or '}'.
 function isValueLiteral(bytes, length, quoteIndex, closeIndex) {
   let before = quoteIndex - 1
-  while (before >= 0 && (bytes[before] === 0x20 || bytes[before] === 0x09 || bytes[before] === 0x0a || bytes[before] === 0x0d)) before -= 1
+  while (before >= 0 && isSpaceByte(bytes[before])) before -= 1
   if (before < 0) return false
   const open = bytes[before]
   if (open !== 0x5b && open !== 0x2c && open !== 0x3a) return false
@@ -135,9 +147,13 @@ function isValueLiteral(bytes, length, quoteIndex, closeIndex) {
 }
 
 // Collects the string literals that both start and end inside the window. A
-// literal touching either edge may be cut in half, so it is ignored. Very short
-// literals are skipped as well: a window that starts mid-saying can produce
-// fragments, and real sayings are longer than a handful of bytes.
+// literal touching either edge may be cut in half, so it is ignored.
+//
+// A window can begin in the middle of a saying. Starting a literal at every
+// quote would pair that saying's closing quote with the next saying's opening
+// quote, and every pair after that would stay off by one, so a window that
+// began inside a saying yielded nothing. A literal only starts where a JSON
+// value can start, which resynchronises on the next real saying.
 function quotesInWindow(bytes, length) {
   const found = []
   let start = -1
@@ -146,7 +162,7 @@ function quotesInWindow(bytes, length) {
   for (let i = 0; i < length; i++) {
     const b = bytes[i]
     if (start < 0) {
-      if (b === 0x22) {
+      if (b === 0x22 && isValueStart(bytes, i)) {
         start = i + 1
         escaped = false
       }
@@ -184,6 +200,13 @@ function fallbackQuote(previous) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
+function pickDifferent(found, previous) {
+  if (found.length === 0) return ''
+  const others = found.filter((quote) => quote !== previous)
+  const pool = others.length > 0 ? others : found
+  return pool[Math.floor(Math.random() * pool.length)]
+}
+
 // Reads a window of the file from a random offset and returns one of the sayings
 // inside it. `previous` is avoided so pressing the button changes the saying.
 function sampleQuote(previous) {
@@ -191,13 +214,25 @@ function sampleQuote(previous) {
   try {
     const stat = statAssetsSync({ path: QUOTES_PATH })
     const size = stat && typeof stat.size === 'number' ? stat.size : 0
-    if (size <= WINDOW_SIZE) return fallbackQuote(previous)
+    if (size <= 0) return fallbackQuote(previous)
 
     fd = openAssetsSync({ path: QUOTES_PATH, flag: O_RDONLY })
     if (typeof fd !== 'number' || fd < 0) return fallbackQuote(previous)
 
     const buffer = new ArrayBuffer(WINDOW_SIZE)
     const bytes = new Uint8Array(buffer)
+
+    // A database no larger than one window is read whole: there is no random
+    // offset to pick, and an offset inside a saying would only yield fragments.
+    if (size <= WINDOW_SIZE) {
+      const bytesRead = readSync({ fd, buffer, options: { position: 0, length: size } })
+      closeSync(fd)
+      fd = -1
+      if (typeof bytesRead !== 'number' || bytesRead <= 0) return fallbackQuote(previous)
+      const found = quotesInWindow(bytes, bytesRead)
+      if (found.length === 0) return fallbackQuote(previous)
+      return pickDifferent(found, previous)
+    }
     let lastSeen = ''
 
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -208,9 +243,9 @@ function sampleQuote(previous) {
       const found = quotesInWindow(bytes, bytesRead)
       if (found.length === 0) continue
 
-      const pick = found[Math.floor(Math.random() * found.length)]
-      lastSeen = pick
-      if (pick !== previous) {
+      const pick = pickDifferent(found, previous)
+      lastSeen = pick || lastSeen
+      if (pick && pick !== previous) {
         closeSync(fd)
         return pick
       }

@@ -50,7 +50,11 @@ hundred thousand, and the file can be as large as you like. If the file is
 missing or cannot be parsed, the app falls back to a few built-in sayings so the
 button still works.
 
-A saying is only shown when it is between 8 and 1024 bytes long, so anything
+A database no larger than one 2 KB window is read whole in a single read, so a
+small custom file (a few hundred bytes) works the same as the full one rather
+than falling back to the built-in sayings.
+
+A saying is only shown when it is between 1 and 1024 bytes long, so anything
 shorter or longer could sit in the file unseen. `scripts/check-quotes.mjs`
 (run by `scripts/build.sh`) parses the file and fails on such a saying, on a
 duplicate and on invalid JSON.
