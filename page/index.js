@@ -1,7 +1,9 @@
-import { createWidget, widget, prop, align, text_style } from '@zos/ui'
+import { createWidget, widget, prop, align, text_style, getTextLayout } from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
 import { onKey, offKey, KEY_SELECT, KEY_EVENT_CLICK } from '@zos/interaction'
 import { openAssetsSync, readSync, closeSync, statAssetsSync, O_RDONLY } from '@zos/fs'
+import { getText } from '@zos/i18n'
+import { Vibrator } from '@zos/sensor'
 
 // The quotes live in assets/raw/quotes.json and are read from the app's
 // read-only /assets file system root. Replace that file to change the data.
@@ -13,7 +15,12 @@ const QUOTES_PATH = 'raw/quotes.json'
 // offset and the sayings inside that window are collected, which keeps memory and
 // work constant no matter how large the database grows.
 const WINDOW_SIZE = 2048
-const MIN_QUOTE_BYTES = 40
+
+// A saying that falls outside this size range can never be shown, so
+// scripts/check-quotes.mjs fails the build if any saying does. The database
+// holds sayings from 1 byte ("%") to 300 bytes, so the window is wide enough
+// for all of them. Keep the two in step.
+const MIN_QUOTE_BYTES = 1
 const MAX_QUOTE_BYTES = 1024
 
 const BACKGROUND_COLOR = 0x101014
@@ -21,6 +28,7 @@ const ACCENT_COLOR = 0xe8a33d
 const ACCENT_PRESS_COLOR = 0xc8862c
 const ACCENT_TEXT_COLOR = 0x17130c
 const QUOTE_COLOR = 0xf4f0e6
+const SOURCE_COLOR = 0x9a9484
 
 // Shown only when quotes.json is missing or cannot be parsed, so the button
 // still works while you are setting up your own database.
@@ -32,11 +40,20 @@ const FALLBACK_QUOTES = [
 ]
 
 const EMPTY_BYTES = new Uint8Array(0)
+const ATTRIBUTION_SEPARATOR = ' -- '
 
 let currentQuote = ''
+let prepared = null
+let page = 0
 let quoteWidget = null
+let sourceWidget = null
+let pageWidget = null
+let buttonWidget = null
+let buttonBox = null
 let quoteBox = null
 let keyCallback = null
+let vibrator = null
+let layoutWorks = true
 
 // Decoding one character at a time leaves the runtime holding a string node per
 // character, which costs tens of megabytes on a file this size. Collecting the
@@ -119,7 +136,8 @@ function isValueLiteral(bytes, length, quoteIndex, closeIndex) {
 
 // Collects the string literals that both start and end inside the window. A
 // literal touching either edge may be cut in half, so it is ignored. Very short
-// literals are skipped as well: category names are short, sayings are not.
+// literals are skipped as well: a window that starts mid-saying can produce
+// fragments, and real sayings are longer than a handful of bytes.
 function quotesInWindow(bytes, length) {
   const found = []
   let start = -1
@@ -212,6 +230,16 @@ function sampleQuote(previous) {
   }
 }
 
+function t(key) {
+  try {
+    const value = getText(key)
+    if (typeof value === 'string' && value) return value
+  } catch (error) {}
+  return key
+}
+
+// Fallback estimate used only when getTextLayout is unavailable or fails: the
+// width of a character is approximated from its code point and shape.
 function glyphWidth(ch, size) {
   const code = ch.charCodeAt(0)
   if (code >= 0x2e80) return size
@@ -264,17 +292,135 @@ function countLines(text, size, maxWidth) {
   return lines
 }
 
-function fitTextSize(text, maxWidth, maxHeight, baseSize, minSize) {
-  let size = baseSize
-  while (size > minSize) {
-    const lineHeight = Math.round(size * 1.4)
-    if (countLines(text, size, maxWidth) * lineHeight <= maxHeight) break
-    size -= 2
+// The height the runtime itself will use for `text` at `size` in a box `width`
+// wide. The runtime's own layout is used when it is available, because the
+// approximation above is only close: a long word or a narrow device can still
+// overflow a height it said would fit.
+function textHeight(text, size, width) {
+  if (layoutWorks) {
+    try {
+      const layout = getTextLayout(text, { text_size: size, text_width: width, wrapped: 1 })
+      if (layout && layout.result >= 0 && typeof layout.height === 'number' && layout.height > 0) {
+        return layout.height
+      }
+    } catch (error) {
+      layoutWorks = false
+    }
   }
-  return size > minSize ? size : minSize
+  return countLines(text, size, width) * Math.round(size * 1.4)
 }
 
-// The watch's SELECT key does the same as tapping NEW FORTUNE, so the saying can
+function fitQuote(text, width, height, baseSize, minSize) {
+  let size = baseSize
+  while (size > minSize) {
+    if (textHeight(text, size, width) <= height) return size
+    size -= 2
+  }
+  return minSize
+}
+
+// Splits a saying into the words that still fit the height. The longest prefix
+// that fits is found by bisection, so a long saying costs a handful of layout
+// measurements rather than one per word.
+function splitIntoPages(text, size, width, height) {
+  const words = text.split(' ')
+  const pages = []
+  let start = 0
+
+  while (start < words.length) {
+    let low = start + 1
+    let high = words.length
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      const candidate = words.slice(start, middle).join(' ')
+      if (textHeight(candidate, size, width) <= height) low = middle
+      else high = middle - 1
+    }
+    pages.push(words.slice(start, low).join(' '))
+    start = low
+  }
+
+  return pages
+}
+
+// Splits "-- Author" off the end of a saying so it can be shown in a smaller
+// line under the quote. When the attribution is too tall for the space it gets,
+// it stays part of the saying instead, so nothing is ever clipped away.
+function splitAttribution(text) {
+  const index = text.lastIndexOf(ATTRIBUTION_SEPARATOR)
+  if (index <= 0) return { text, attribution: '' }
+  const main = text.slice(0, index).trim()
+  const attribution = text.slice(index + ATTRIBUTION_SEPARATOR.length).trim()
+  if (!main || !attribution) return { text, attribution: '' }
+  return { text: main, attribution: '-- ' + attribution }
+}
+
+function prepareQuote(quote) {
+  const split = splitAttribution(quote)
+  let main = split.text
+  let attribution = ''
+  let sourceHeight = 0
+
+  if (split.attribution) {
+    const measured = textHeight(split.attribution, quoteBox.sourceSize, quoteBox.width)
+    if (measured <= Math.round(quoteBox.height * 0.4)) {
+      attribution = split.attribution
+      sourceHeight = measured + quoteBox.sourceGap
+    } else {
+      main = quote
+    }
+  }
+
+  const height = quoteBox.height - sourceHeight
+  const size = fitQuote(main, quoteBox.width, height, quoteBox.baseSize, quoteBox.minSize)
+  const pages =
+    textHeight(main, size, quoteBox.width) <= height
+      ? [main]
+      : splitIntoPages(main, size, quoteBox.width, height)
+
+  return { attribution, pages, sourceHeight, size }
+}
+
+function buzz() {
+  if (!vibrator) return
+  try {
+    vibrator.start()
+  } catch (error) {}
+}
+
+function applyQuote() {
+  if (!prepared || !quoteWidget) return
+  const position = Math.min(page, prepared.pages.length - 1)
+  const lastPage = position === prepared.pages.length - 1
+
+  quoteWidget.setProperty(prop.MORE, {
+    text: prepared.pages[position],
+    text_size: prepared.size,
+  })
+  if (sourceWidget) {
+    sourceWidget.setProperty(prop.MORE, { text: lastPage ? prepared.attribution : '' })
+  }
+  if (pageWidget) {
+    pageWidget.setProperty(prop.MORE, {
+      text: prepared.pages.length > 1 ? position + 1 + ' / ' + prepared.pages.length : '',
+    })
+  }
+  if (buttonWidget && buttonBox) {
+    // A BUTTON update must repeat its geometry (x, y, w, h), or the runtime
+    // redraws the text with the defaults.
+    buttonWidget.setProperty(prop.MORE, {
+      x: buttonBox.x,
+      y: buttonBox.y,
+      w: buttonBox.w,
+      h: buttonBox.h,
+      radius: buttonBox.radius,
+      text_size: buttonBox.textSize,
+      text: lastPage ? t('newFortune') : t('nextPage'),
+    })
+  }
+}
+
+// The watch's SELECT key does the same as pressing the button, so the saying can
 // be changed without reaching for the screen.
 function handleKey(key, event) {
   if (key === KEY_SELECT && event === KEY_EVENT_CLICK) {
@@ -284,17 +430,21 @@ function handleKey(key, event) {
   return false
 }
 
+// A saying that does not fit is split into pages; the button shows the next page
+// first and only draws a new saying from the last page.
 function showQuote() {
-  if (!quoteWidget || !quoteBox) return
+  if (!prepared) return
+  if (page < prepared.pages.length - 1) {
+    page += 1
+    applyQuote()
+    buzz()
+    return
+  }
   currentQuote = sampleQuote(currentQuote)
-  const textSize = fitTextSize(
-    currentQuote,
-    quoteBox.width,
-    quoteBox.height,
-    quoteBox.baseSize,
-    quoteBox.minSize
-  )
-  quoteWidget.setProperty(prop.MORE, { text: currentQuote, text_size: textSize })
+  prepared = prepareQuote(currentQuote)
+  page = 0
+  applyQuote()
+  buzz()
 }
 
 Page({
@@ -312,9 +462,17 @@ Page({
     const buttonHeight = Math.round(72 * scale)
     const buttonY = height - Math.round(24 * scale) - buttonHeight
     const headerHeight = Math.round(24 * scale)
-    const quoteY = Math.round(26 * scale) + headerHeight + Math.round(12 * scale)
+    const headerY = Math.round(26 * scale)
+    const quoteY = headerY + headerHeight + Math.round(12 * scale)
+    const quoteBottom = buttonY - Math.round(14 * scale)
     const quoteWidth = width - margin * 2
-    const quoteHeight = buttonY - quoteY - Math.round(18 * scale)
+    const sourceSize = Math.round(16 * scale)
+
+    try {
+      vibrator = new Vibrator()
+    } catch (error) {
+      vibrator = null
+    }
 
     createWidget(widget.FILL_RECT, {
       x: 0,
@@ -326,41 +484,64 @@ Page({
 
     createWidget(widget.TEXT, {
       x: margin,
-      y: Math.round(26 * scale),
-      w: quoteWidth,
+      y: headerY,
+      w: quoteWidth - Math.round(96 * scale),
       h: headerHeight,
       color: ACCENT_COLOR,
       text_size: Math.round(19 * scale),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
-      text: 'FORTUNE COOKIE',
+      text: t('title'),
+    })
+
+    pageWidget = createWidget(widget.TEXT, {
+      x: width - margin - Math.round(96 * scale),
+      y: headerY,
+      w: Math.round(96 * scale),
+      h: headerHeight,
+      color: SOURCE_COLOR,
+      text_size: Math.round(15 * scale),
+      align_h: align.RIGHT,
+      align_v: align.CENTER_V,
+      text: '',
     })
 
     quoteBox = {
       width: quoteWidth,
-      height: quoteHeight,
+      height: quoteBottom - quoteY,
       baseSize: Math.round(34 * scale),
       minSize: Math.round(15 * scale),
+      sourceSize: sourceSize,
+      sourceGap: Math.round(8 * scale),
     }
 
     if (!currentQuote) currentQuote = sampleQuote('')
+    prepared = prepareQuote(currentQuote)
+    page = 0
+
     quoteWidget = createWidget(widget.TEXT, {
       x: margin,
       y: quoteY,
       w: quoteWidth,
-      h: quoteHeight,
+      h: quoteBox.height,
       color: QUOTE_COLOR,
-      text_size: fitTextSize(
-        currentQuote,
-        quoteBox.width,
-        quoteBox.height,
-        quoteBox.baseSize,
-        quoteBox.minSize
-      ),
+      text_size: prepared.size,
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
       text_style: text_style.WRAP,
-      text: currentQuote,
+      text: '',
+    })
+
+    sourceWidget = createWidget(widget.TEXT, {
+      x: margin,
+      y: quoteBottom - sourceSize,
+      w: quoteWidth,
+      h: sourceSize,
+      color: SOURCE_COLOR,
+      text_size: sourceSize,
+      align_h: align.RIGHT,
+      align_v: align.CENTER_V,
+      text: '',
     })
 
     if (!keyCallback) {
@@ -368,19 +549,29 @@ Page({
       onKey({ callback: keyCallback })
     }
 
-    createWidget(widget.BUTTON, {
+    buttonBox = {
       x: margin,
       y: buttonY,
       w: quoteWidth,
       h: buttonHeight,
       radius: Math.round(buttonHeight / 2),
+      textSize: Math.round(26 * scale),
+    }
+    buttonWidget = createWidget(widget.BUTTON, {
+      x: buttonBox.x,
+      y: buttonBox.y,
+      w: buttonBox.w,
+      h: buttonBox.h,
+      radius: buttonBox.radius,
       normal_color: ACCENT_COLOR,
       press_color: ACCENT_PRESS_COLOR,
       color: ACCENT_TEXT_COLOR,
-      text_size: Math.round(26 * scale),
-      text: 'NEW FORTUNE',
+      text_size: buttonBox.textSize,
+      text: '',
       click_func: showQuote,
     })
+
+    applyQuote()
   },
 
   onDestroy() {
@@ -389,6 +580,12 @@ Page({
       keyCallback = null
     }
     quoteWidget = null
+    sourceWidget = null
+    pageWidget = null
+    buttonWidget = null
+    buttonBox = null
     quoteBox = null
+    prepared = null
+    vibrator = null
   },
 })

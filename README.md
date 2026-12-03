@@ -50,6 +50,17 @@ hundred thousand, and the file can be as large as you like. If the file is
 missing or cannot be parsed, the app falls back to a few built-in sayings so the
 button still works.
 
+A saying is only shown when it is between 8 and 1024 bytes long, so anything
+shorter or longer could sit in the file unseen. `scripts/check-quotes.mjs`
+(run by `scripts/build.sh`) parses the file and fails on such a saying, on a
+duplicate and on invalid JSON.
+
+A saying with a trailing ` -- Author` (or `-- Seen on ...`) is drawn on two
+lines: the saying itself, and the attribution in a smaller grey line under it.
+When the attribution would not fit, it stays at the end of the saying instead.
+A saying that does not fit the screen is split into pages; **NEW FORTUNE** then
+shows **NEXT PAGE** until the last page, and the header shows the page number.
+
 ## Build
 
 ```bash
@@ -81,10 +92,48 @@ rebuild it with the icon-breaking conversion.
 
 The app ID (`1139266`) is set in `app.json` under `app.appId`.
 
+The zeus CLI is pinned in `package.json` and `package-lock.json`:
+
+```bash
+npm ci
+scripts/build.sh
+```
+
+`.github/workflows/release.yml` runs the same steps on a tag push (the version
+check, the quotes check, the build, the icon check and the loader benchmark)
+and keeps the resulting `.zab` as a workflow artifact.
+
+## Releases
+
+A release is tagged `v<version>`, and that tag, `app.json`'s
+`app.version.name` and `package.json`'s `version` must all agree;
+`scripts/check-version.mjs` fails on a mismatch in both the workflow and the
+publish script.
+
+`scripts/publish-release.sh` builds through `scripts/build.sh`, replaces the
+single `.zab` asset of the release, downloads it back and compares sha256. It
+then points the [Download](#download) link at the new asset with
+`scripts/update-readme.mjs`, commits and pushes that change (pass
+`--no-readme` to skip it).
+
 ## Layout
 
 - `app.json` — manifest; one `watch` target covering the common Amazfit devices.
 - `app.js` — app entry point.
 - `page/index.js` — the page: reads the quotes, draws the text and the button.
 - `assets/raw/quotes.json` — the quote database.
+- `page/i18n/en-US.po` — the page's fixed strings.
 - `assets/watch/icon.png` — app icon (248×248 PNG; the build scales it to each device's icon size).
+- `bench/load.mjs` — runs the real page against the real quotes file in Node.
+- `scripts/check-*.mjs`, `scripts/update-readme.mjs` — the build and release guards.
+
+## Quote source
+
+The sayings in `assets/raw/quotes.json` come from the classic Unix `fortune`
+database (Debian's fortunes, including the `debian`, `computers`, `linux` and
+`miscellaneous` files). That database is distributed under its own copyright
+terms; see the Debian `fortune-mod` package for the exact notices. Replace
+`assets/raw/quotes.json` with your own sayings if you redistribute this app.
+
+Some fortunes are quoted IRC conversations from the 1990s and a few are rude;
+review the file before shipping it to a wider audience.

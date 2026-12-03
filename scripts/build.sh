@@ -30,3 +30,7 @@ fi
 # Fail the build if the packaged icon is not a PNG, so a zeus update or a
 # renamed flag cannot silently ship the iconless package again.
 node "$ROOT/scripts/check-icon.mjs"
+
+# Fail the build if a saying in quotes.json can never be shown, because it is
+# outside the loader's window or the file no longer parses.
+node "$ROOT/scripts/check-quotes.mjs"

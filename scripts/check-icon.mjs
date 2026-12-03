@@ -12,8 +12,10 @@
 // a zeus update cannot quietly reintroduce the iconless package.
 //
 // The .zab holds per-device .zpk files, each with a device.zip, and the icon
-// lives at assets/icon.png inside it. The archives are read here directly
-// (stored/deflated entries only) so the check needs nothing but Node.
+// lives at the path app.json names (assets/<app.icon>) inside it. The bytes
+// must be a PNG, square, and large enough for a launcher icon. The archives
+// are read here directly (stored/deflated entries only) so the check needs
+// nothing but Node.
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -22,6 +24,18 @@ import { fileURLToPath } from 'node:url'
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+// The launcher reads the icon at app.json's app.icon inside the package's
+// assets directory, so the check follows that path rather than a hardcoded one.
+let iconPath = 'assets/icon.png'
+try {
+  const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
+  const configured = app && app.app && app.app.icon
+  if (typeof configured === 'string' && configured) iconPath = 'assets/' + configured
+} catch (error) {
+  console.error('icon check FAILED: cannot read app.json for app.icon - ' + (error && error.message ? error.message : error))
+  process.exit(1)
+}
 
 function fail(message) {
   console.error('icon check FAILED: ' + message)
@@ -107,14 +121,26 @@ for (const zpkName of zpks) {
     continue
   }
   const device = openZip(zpk.read(deviceZipName), zpkName + '/device.zip')
-  const icon = device.read('assets/icon.png')
+  const icon = device.read(iconPath)
   if (!icon) {
-    problems.push(zpkName + ': assets/icon.png is missing')
+    problems.push(zpkName + ': ' + iconPath + ' is missing')
     continue
   }
   if (icon.length < PNG_SIGNATURE.length || !icon.subarray(0, 8).equals(PNG_SIGNATURE)) {
     const head = icon.subarray(0, 8).toString('hex')
-    problems.push(zpkName + ': assets/icon.png is not a PNG (first bytes ' + head + ')')
+    problems.push(zpkName + ': ' + iconPath + ' is not a PNG (first bytes ' + head + ')')
+    continue
+  }
+  if (icon.length < 24) {
+    problems.push(zpkName + ': ' + iconPath + ' is too small to be a PNG')
+    continue
+  }
+  const width = icon.readUInt32BE(16)
+  const height = icon.readUInt32BE(20)
+  // The build scales the source icon per device: 80x80 on the small screens
+  // and 124x124 on the large ones. Anything smaller or non-square is wrong.
+  if (width !== height || width < 80 || width > 512) {
+    problems.push(zpkName + ': ' + iconPath + ' is ' + width + 'x' + height + ' (expected a square launcher icon)')
     continue
   }
   checked += 1
@@ -127,7 +153,7 @@ if (problems.length > 0) {
     path.basename(packagePath) +
       ' ships ' +
       problems.length +
-      ' package(s) without a PNG icon. Rebuild with scripts/build.sh, which runs zeus build --png2vg false.'
+      ' package(s) without a usable PNG icon. Rebuild with scripts/build.sh, which runs zeus build --png2vg false.'
   )
 }
 

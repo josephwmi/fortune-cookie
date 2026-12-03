@@ -5,7 +5,8 @@
 #
 #   scripts/publish-release.sh              build, replace assets, verify
 #   scripts/publish-release.sh --dry-run    print the plan, no build/no writes
-#   scripts/publish-release.sh --tag v1.0.0 --repo owner/repo
+#   scripts/publish-release.sh --tag v1.2.0 --repo owner/repo
+#   scripts/publish-release.sh --no-readme  leave README.md alone
 #
 # The token is read from GH_TOKEN/GITHUB_TOKEN or from `git credential fill`
 # (Git Credential Manager) and is never printed or written to a file.
@@ -13,9 +14,10 @@
 set -euo pipefail
 
 REPO="josephwmi/fortune-cookie"
-TAG="v1.0.1"
+TAG="v1.2.0"
 BRANCH="master"
 DRY_RUN=0
+UPDATE_README=1
 API="https://api.github.com"
 UPLOAD_API="https://uploads.github.com"
 
@@ -26,9 +28,10 @@ release, then download it back and compare sha256.
 
 Options:
   --dry-run       print every step; no build, no deletes, no uploads
-  --tag <tag>     release tag (default v1.0.1)
+  --tag <tag>     release tag (default v1.2.0)
   --repo <r>      release repository as owner/repo
                   (default josephwmi/fortune-cookie)
+  --no-readme     do not point README.md at the new asset
   -h, --help      show this help
 
 Token: GH_TOKEN, GITHUB_TOKEN, or `git credential fill` for host=github.com.
@@ -46,6 +49,7 @@ while [[ $# -gt 0 ]]; do
     --repo)
       [[ $# -ge 2 ]] || die "--repo needs a value"
       REPO=$2; shift 2 ;;
+    --no-readme) UPDATE_README=0; shift ;;
     -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
@@ -136,6 +140,15 @@ if [[ -f app.json ]]; then
 else
   step "app id: $APP_ID (no app.json to cross-check), version $VERSION"
 fi
+
+# The tag, app.json and package.json must agree on the version, and the package
+# name must carry it too: the release is labelled with all four.
+step "check version: $TAG, app.json, package.json, $NAME"
+node scripts/check-version.mjs "$TAG" || die "the version in $TAG, app.json or package.json does not agree"
+case "$NAME" in
+  *"-$VERSION-"*) step "package name carries version $VERSION" ;;
+  *) die "package '$NAME' does not carry version $VERSION from app.json" ;;
+esac
 
 # 4. Token, only for real runs, never printed.
 if [[ $DRY_RUN -eq 0 ]]; then
@@ -245,3 +258,28 @@ ZAB_COUNT=$(node -e 'const fs = require("fs"); const a = JSON.parse(fs.readFileS
 [[ $ZAB_COUNT == 1 ]] || die "release $TAG should have exactly one .zab asset, found ${ZAB_COUNT:-0}"
 step "release $TAG has exactly 1 .zab asset"
 printf 'download: %s\n' "$URL"
+
+# 9. Point README.md at the asset that was just verified, then commit and push
+# the change. The asset name carries a build timestamp, so the old link would
+# stay dead until someone noticed.
+if [[ $UPDATE_README -eq 1 ]]; then
+  step "readme: point the download link at $NAME"
+  node scripts/update-readme.mjs --tag "$TAG" --name "$NAME" --size "$SIZE" || die "updating README.md failed"
+  if ! git diff --quiet -- README.md; then
+    HEAD_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+    if [[ $HEAD_BRANCH == HEAD ]]; then
+      step "readme: changed but not committed (detached HEAD)"
+    else
+      git add README.md
+      git commit -q -m "Point the download link at $NAME" || die "committing README.md failed"
+      B64=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+      GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 \
+        GIT_CONFIG_KEY_0='http.https://github.com/.extraheader' \
+        GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $B64" \
+        git -c credential.helper= push origin "$HEAD_BRANCH" >/dev/null 2>&1 || die "pushing the README.md commit failed"
+      step "readme: committed and pushed"
+    fi
+  else
+    step "readme: already points at $NAME"
+  fi
+fi

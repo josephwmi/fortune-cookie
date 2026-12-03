@@ -108,12 +108,26 @@ const instrumented =
   stripped +
   '\n;globalThis.__fortuneProbe = {' +
   '\n  current: () => currentQuote,' +
+  '\n  page: () => page,' +
+  '\n  pages: () => (prepared ? prepared.pages.length : 0),' +
   '\n  press: () => showQuote(),' +
   '\n  sample: (previous) => sampleQuote(previous || ""),' +
   '\n  decode: (bytes) => decodeUtf8(bytes),' +
   '\n  window: (bytes, length) => quotesInWindow(bytes, length),' +
   '\n  handleKey: (key, event) => handleKey(key, event),' +
   '\n};'
+
+// The runtime measures text itself; the bench estimates the height the same way
+// the page's fallback does, so fitting and pagination still run here.
+function getTextLayout(text, options) {
+  const perLine = Math.max(1, Math.floor(options.text_width / (options.text_size * 0.55)))
+  const rows = Math.max(1, Math.ceil(text.length / perLine))
+  return { height: rows * Math.round(options.text_size * 1.4), width: options.text_width, rows, result: 0 }
+}
+
+class Vibrator {
+  start() {}
+}
 
 const sandbox = {
   console,
@@ -130,6 +144,9 @@ const sandbox = {
   statAssetsSync,
   onKey,
   offKey,
+  getTextLayout,
+  getText: (key) => key,
+  Vibrator,
   KEY_SELECT: 13,
   KEY_EVENT_CLICK: 1,
   O_RDONLY: 0,
@@ -214,28 +231,38 @@ for (let i = 0; i < windowChecks; i++) {
 
 // --- The button press must change the saying -----------------------------
 
-const beforePress = probe.current()
-let changed = false
-try {
-  probe.press()
-  changed = probe.current() !== beforePress && probe.current().length > 0
-} catch (error) {
-  fail('showQuote threw - ' + (error && error.message ? error.message : error))
+// A saying may be split over several pages, so the button can take a few
+// presses (one per remaining page) before it draws a new saying.
+function pressForNewSaying() {
+  const before = probe.current()
+  for (let attempt = 0; attempt < 24; attempt++) {
+    try {
+      probe.press()
+    } catch (error) {
+      fail('showQuote threw - ' + (error && error.message ? error.message : error))
+    }
+    if (probe.current() !== before) return true
+  }
+  return false
 }
+
+const beforePress = probe.current()
+const changed = pressForNewSaying()
 if (!changed) fail('the NEW FORTUNE button did not change the saying')
 if (!referenceSet.has(probe.current())) fail('after the press the saying is not in the file')
 
 const presses = 20
 const seen = new Set()
 for (let i = 0; i < presses; i++) {
-  probe.press()
+  if (!pressForNewSaying()) fail('pressing NEW FORTUNE stopped changing the saying')
   seen.add(probe.current())
 }
 
 // The SELECT key must take the same path as the button.
 const keyCurrentBefore = probe.current()
+const keyPageBefore = probe.page()
 const keyHandled = probe.handleKey(13, 1)
-const keyChanged = probe.current() !== keyCurrentBefore
+const keyChanged = probe.page() !== keyPageBefore || probe.current() !== keyCurrentBefore
 
 // --- Report --------------------------------------------------------------
 

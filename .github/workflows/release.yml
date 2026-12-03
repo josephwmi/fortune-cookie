@@ -1,11 +1,12 @@
 name: Release
 
-# Build the tagged package the same way a local release does, then refuse to
-# keep a package whose icon is not a PNG.
+# Build the tagged package the same way a local release does, run every check
+# that guards it, and keep the result as a downloadable artifact.
 on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -22,11 +23,22 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
-      # There is no package.json to pin the CLI, so name the version the local
-      # builds use.
-      - name: Install zeus
-        run: npm install -g @zeppos/zeus-cli@1.10.3
+      # package.json and package-lock.json pin the zeus version, so CI and a
+      # local build install the same CLI.
+      - name: Install dependencies
+        run: npm ci
+
+      # The tag, app.json and package.json must agree on one version.
+      - name: Check the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/check-version.mjs "$GITHUB_REF_NAME"
+
+      # Fails when a saying is outside the loader's window or the file is not
+      # valid JSON.
+      - name: Check the quotes
+        run: node scripts/check-quotes.mjs
 
       # scripts/build.sh forces --png2vg false and then checks the packaged
       # icon itself, so the build fails here on an iconless package.
@@ -37,3 +49,14 @@ jobs:
       # log even if the build script ever stops calling it.
       - name: Check the packaged icon is a PNG
         run: node scripts/check-icon.mjs
+
+      # Catches a loader regression without a watch.
+      - name: Run the loader benchmark
+        run: node --expose-gc bench/load.mjs
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: fortune-cookie-package
+          path: dist/*.zab
+          if-no-files-found: error

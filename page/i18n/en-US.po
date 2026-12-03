@@ -1,0 +1,8 @@
+msgid "title"
+msgstr "FORTUNE COOKIE"
+
+msgid "newFortune"
+msgstr "NEW FORTUNE"
+
+msgid "nextPage"
+msgstr "NEXT PAGE"
