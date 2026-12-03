@@ -638,3 +638,5 @@ Page({
     vibrator = null
   },
 })
+
+// Comment-only change: exercise the release checks on a pull request.
