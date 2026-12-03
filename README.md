@@ -6,7 +6,7 @@ SELECT key does the same as pressing the button.
 
 ## Download
 
-Install the current package from the [v1.0.1 release][release]:
+Install the current package from the [v1.2.0 release][release]:
 
 [**1139266-Fortune_Cookie-1.2.0-20261203133953.zab**][package] (5.6 MB)
 

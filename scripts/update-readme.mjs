@@ -86,6 +86,7 @@ async function main() {
   const text = fs.readFileSync(readmePath, 'utf8')
   let updated = text
   updated = updated.replace(/\[release\]: https:\/\/github\.com\/[^\s]+/, '[release]: ' + links.release)
+  updated = updated.replace(/\[v\d+(?:\.\d+)* release\]\[release\]/, '[' + tag + ' release][release]')
   updated = updated.replace(/\[package\]: https:\/\/github\.com\/[^\s]+/, '[package]: ' + links.package)
   updated = updated.replace(/\[[^\]]+\]\[package\]/, '[**' + name + '**][package]')
   updated = updated.replace(/\(\d+(?:\.\d+)? MB\)/, '(' + megabytes + ')')
