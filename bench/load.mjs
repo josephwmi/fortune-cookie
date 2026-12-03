@@ -62,13 +62,20 @@ let peakHeap = 0
 
 const enumMock = (prefix) => new Proxy({}, { get: (_t, key) => prefix + '.' + String(key) })
 
-const createWidget = (type, props) => ({
-  type,
-  props: { ...props },
-  setProperty(name, value) {
-    this.props[name] = value
-  },
-})
+const createdWidgets = []
+
+const createWidget = (type, props) => {
+  const widget = {
+    type,
+    props: { ...props },
+    setProperty(name, value) {
+      if (value && typeof value === 'object') Object.assign(this.props, value)
+      else this.props[name] = value
+    },
+  }
+  createdWidgets.push(widget)
+  return widget
+}
 
 const openAssetsSync = ({ path: assetPath }) => fs.openSync(path.join(root, 'assets', String(assetPath)), 'r')
 
@@ -188,6 +195,17 @@ const buildMs = performance.now() - buildStart
 const rssAfterBuild = process.memoryUsage().rss
 
 if (!probe.current()) fail('onInit left the saying empty')
+
+// getText is mocked to return each key unchanged, like a watch with no
+// translation file for its language. The screen must still show the real
+// strings, never "title" or "newFortune".
+const renderedTexts = createdWidgets.map((item) => item.props.text)
+if (!renderedTexts.includes('FORTUNE COOKIE')) {
+  fail('the title fell back to a raw i18n key, widgets: ' + JSON.stringify(renderedTexts))
+}
+if (!renderedTexts.includes('NEW FORTUNE')) {
+  fail('the button fell back to a raw i18n key, widgets: ' + JSON.stringify(renderedTexts))
+}
 
 // --- Byte decoder must agree with a reference UTF-8 decode ---------------
 // The scanner only ever hands the decoder complete literals, so decoding the

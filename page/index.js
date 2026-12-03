@@ -230,12 +230,20 @@ function sampleQuote(previous) {
   }
 }
 
+// Shown when the watch has no translation file for its language. getText then
+// returns the key itself, which must never reach the screen.
+const DEFAULT_TEXT = {
+  title: 'FORTUNE COOKIE',
+  newFortune: 'NEW FORTUNE',
+  nextPage: 'NEXT PAGE',
+}
+
 function t(key) {
   try {
     const value = getText(key)
-    if (typeof value === 'string' && value) return value
+    if (typeof value === 'string' && value && value !== key) return value
   } catch (error) {}
-  return key
+  return DEFAULT_TEXT[key] || key
 }
 
 // Fallback estimate used only when getTextLayout is unavailable or fails: the
@@ -363,7 +371,7 @@ function prepareQuote(quote) {
 
   if (split.attribution) {
     const measured = textHeight(split.attribution, quoteBox.sourceSize, quoteBox.width)
-    if (measured <= Math.round(quoteBox.height * 0.4)) {
+    if (measured <= quoteBox.sourceMaxHeight) {
       attribution = split.attribution
       sourceHeight = measured + quoteBox.sourceGap
     } else {
@@ -464,7 +472,9 @@ Page({
     const headerHeight = Math.round(24 * scale)
     const headerY = Math.round(26 * scale)
     const quoteY = headerY + headerHeight + Math.round(12 * scale)
-    const quoteBottom = buttonY - Math.round(14 * scale)
+    // Leave room between the attribution's last line and the button, so a
+    // two-line source cannot touch the button's edge.
+    const quoteBottom = buttonY - Math.round(26 * scale)
     const quoteWidth = width - margin * 2
     const sourceSize = Math.round(16 * scale)
 
@@ -513,6 +523,7 @@ Page({
       minSize: Math.round(15 * scale),
       sourceSize: sourceSize,
       sourceGap: Math.round(8 * scale),
+      sourceMaxHeight: Math.round((quoteBottom - quoteY) * 0.4),
     }
 
     if (!currentQuote) currentQuote = sampleQuote('')
@@ -532,15 +543,18 @@ Page({
       text: '',
     })
 
+    // The attribution may wrap to two lines, so it gets the whole reserved
+    // area (bottom-aligned) instead of a single line's height.
     sourceWidget = createWidget(widget.TEXT, {
       x: margin,
-      y: quoteBottom - sourceSize,
+      y: quoteBottom - quoteBox.sourceMaxHeight,
       w: quoteWidth,
-      h: sourceSize,
+      h: quoteBox.sourceMaxHeight,
       color: SOURCE_COLOR,
       text_size: sourceSize,
       align_h: align.RIGHT,
-      align_v: align.CENTER_V,
+      align_v: align.BOTTOM,
+      text_style: text_style.WRAP,
       text: '',
     })
 
