@@ -6,15 +6,15 @@ SELECT key does the same as pressing the button.
 
 ## Download
 
-Install the current package from the [v1.2.2 release][release]:
+Install the current package from the [v1.2.3 release][release]:
 
-[**1139266-Fortune_Cookie-1.2.2-20261203141226.zab**][package] (5.6 MB)
+[**1139266-Fortune_Cookie-1.2.3-20261203142430.zab**][package] (5.6 MB)
 
 Download the `.zab`, copy it to your phone and open it with the Zepp app, or build
 the same package from source — see [Build](#build).
 
-[release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.2.2
-[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.2/1139266-Fortune_Cookie-1.2.2-20261203141226.zab
+[release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.2.3
+[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.3/1139266-Fortune_Cookie-1.2.3-20261203142430.zab
 
 ## Quote database
 
