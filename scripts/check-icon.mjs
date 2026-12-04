@@ -12,8 +12,9 @@
 // a zeus update cannot quietly reintroduce the iconless package.
 //
 // The .zab holds per-device .zpk files, each with a device.zip, and the icon
-// lives at the path app.json names (assets/<app.icon>) inside it. The bytes
-// must be a PNG, square, and large enough for a launcher icon. The archives
+// lives at the path app.json names (assets/<app.icon>) inside it. The source
+// and packaged bytes must be PNGs, square, large enough for a launcher icon,
+// and circular with a transparent area outside the circle. The archives
 // are read here directly (stored/deflated entries only) so the check needs
 // nothing but Node.
 import fs from 'node:fs'
@@ -28,10 +29,15 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // The launcher reads the icon at app.json's app.icon inside the package's
 // assets directory, so the check follows that path rather than a hardcoded one.
 let iconPath = 'assets/icon.png'
+let sourceIconPath = path.join(root, 'assets/watch/icon.png')
 try {
   const app = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'))
   const configured = app && app.app && app.app.icon
-  if (typeof configured === 'string' && configured) iconPath = 'assets/' + configured
+  if (typeof configured === 'string' && configured) {
+    iconPath = 'assets/' + configured
+    sourceIconPath = path.join(root, 'assets/watch', configured)
+    if (!fs.existsSync(sourceIconPath)) sourceIconPath = path.join(root, 'assets', configured)
+  }
 } catch (error) {
   console.error('icon check FAILED: cannot read app.json for app.icon - ' + (error && error.message ? error.message : error))
   process.exit(1)
@@ -104,6 +110,158 @@ function newestPackage() {
   return packages[0].file
 }
 
+const ICON_SIZE = 240
+
+// Minimal PNG reader for the 8-bit RGBA icons this project ships. The store
+// rejects an icon with an opaque square behind the circle, so the check needs
+// the alpha channel; keeping it here avoids adding an image library to the
+// build. Everything below the signature is IHDR, IDAT and IEND only.
+function decodePng(buf, label) {
+  if (buf.length < 33) throw new Error(label + ' is too small to be a PNG')
+  if (!buf.subarray(0, 8).equals(PNG_SIGNATURE)) throw new Error(label + ' is not a PNG')
+
+  let offset = 8
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let interlace = 0
+  const idat = []
+
+  while (offset + 8 <= buf.length) {
+    const length = buf.readUInt32BE(offset)
+    if (offset + 12 + length > buf.length) throw new Error(label + ' has a truncated PNG chunk')
+    const type = buf.toString('ascii', offset + 4, offset + 8)
+    const data = buf.subarray(offset + 8, offset + 8 + length)
+    if (type === 'IHDR') {
+      if (length !== 13) throw new Error(label + ' has a bad PNG header')
+      width = data.readUInt32BE(0)
+      height = data.readUInt32BE(4)
+      bitDepth = data[8]
+      colorType = data[9]
+      interlace = data[12]
+    } else if (type === 'IDAT') {
+      idat.push(data)
+    } else if (type === 'IEND') {
+      break
+    }
+    offset += 12 + length
+  }
+
+  if (bitDepth !== 8 || colorType !== 6 || interlace !== 0) {
+    throw new Error(
+      label +
+        ' is not an 8-bit RGBA PNG (bit depth ' +
+        bitDepth +
+        ', colour type ' +
+        colorType +
+        ', interlace ' +
+        interlace +
+        ')'
+    )
+  }
+  if (width < 1 || height < 1 || idat.length === 0) throw new Error(label + ' has no pixels')
+
+  const raw = zlib.inflateSync(Buffer.concat(idat))
+  const stride = width * 4
+  if (raw.length < (stride + 1) * height) throw new Error(label + ' has truncated pixel data')
+
+  const pixels = Buffer.alloc(stride * height)
+  const previous = Buffer.alloc(stride)
+  let position = 0
+  for (let y = 0; y < height; y++) {
+    const filter = raw[position]
+    const row = raw.subarray(position + 1, position + 1 + stride)
+    position += stride + 1
+    const out = pixels.subarray(y * stride, (y + 1) * stride)
+    for (let x = 0; x < stride; x++) {
+      const left = x >= 4 ? out[x - 4] : 0
+      const above = previous[x]
+      const aboveLeft = x >= 4 ? previous[x - 4] : 0
+      let value = row[x]
+      if (filter === 1) value = (value + left) & 0xff
+      else if (filter === 2) value = (value + above) & 0xff
+      else if (filter === 3) value = (value + Math.floor((left + above) / 2)) & 0xff
+      else if (filter === 4) {
+        const p = left + above - aboveLeft
+        const pa = Math.abs(p - left)
+        const pb = Math.abs(p - above)
+        const pc = Math.abs(p - aboveLeft)
+        value = (value + (pa <= pb && pa <= pc ? left : pb <= pc ? above : aboveLeft)) & 0xff
+      } else if (filter !== 0) {
+        throw new Error(label + ' uses unknown PNG filter ' + filter)
+      }
+      out[x] = value
+    }
+    out.copy(previous)
+  }
+
+  return {
+    width,
+    height,
+    alphaAt(x, y) {
+      return pixels[(y * width + x) * 4 + 3]
+    },
+  }
+}
+
+// The store wants a circle with a transparent square around it. Every opaque
+// pixel therefore has to lie inside the inscribed circle, and the four corners
+// (the usual place a square background shows through) have to be transparent.
+function inspectCircularIcon(icon, label, exactSize) {
+  const problems = []
+  if (icon.width !== icon.height) problems.push(label + ' is ' + icon.width + 'x' + icon.height + ' (expected a square icon)')
+  if (exactSize && icon.width !== exactSize) {
+    problems.push(label + ' is ' + icon.width + 'x' + icon.height + ' (expected ' + exactSize + 'x' + exactSize + ')')
+  }
+  if (!exactSize && (icon.width < 80 || icon.width > 512)) {
+    problems.push(label + ' is ' + icon.width + 'x' + icon.height + ' (expected a square launcher icon)')
+  }
+  if (problems.length > 0) return problems
+
+  const radius2 = (icon.width / 2) ** 2
+  let opaqueOutside = 0
+  for (let y = 0; y < icon.height; y++) {
+    for (let x = 0; x < icon.width; x++) {
+      if (icon.alphaAt(x, y) <= 8) continue
+      const dx = x + 0.5 - icon.width / 2
+      const dy = y + 0.5 - icon.height / 2
+      if (dx * dx + dy * dy > radius2) opaqueOutside += 1
+    }
+  }
+  if (opaqueOutside > 0) problems.push(label + ' has ' + opaqueOutside + ' opaque pixel(s) outside the circle')
+
+  const corners = [
+    [0, 0],
+    [icon.width - 1, 0],
+    [0, icon.height - 1],
+    [icon.width - 1, icon.height - 1],
+  ]
+  if (corners.some(([x, y]) => icon.alphaAt(x, y) > 8)) {
+    problems.push(label + ' has an opaque corner (expected transparent corners)')
+  }
+  if (icon.alphaAt(Math.floor(icon.width / 2), Math.floor(icon.height / 2)) < 240) {
+    problems.push(label + ' is transparent in the centre')
+  }
+  return problems
+}
+
+const sourceLabel = path.relative(root, sourceIconPath)
+if (!fs.existsSync(sourceIconPath)) fail('source icon is missing: ' + sourceLabel)
+let sourceIcon
+let sourceProblems
+let sourceError = null
+try {
+  sourceIcon = decodePng(fs.readFileSync(sourceIconPath), sourceLabel)
+  sourceProblems = inspectCircularIcon(sourceIcon, sourceLabel, ICON_SIZE)
+} catch (error) {
+  sourceError = error && error.message ? error.message : String(error)
+}
+if (sourceError) fail(sourceError)
+if (sourceProblems.length > 0) {
+  fail(sourceProblems.join('\n  ') + '\n  rebuild the source icon as a ' + ICON_SIZE + 'x' + ICON_SIZE + ' circle with transparent corners')
+}
+
 const packagePath = process.argv[2] ? path.resolve(process.argv[2]) : newestPackage()
 if (!fs.existsSync(packagePath)) fail('no such package: ' + packagePath)
 
@@ -126,21 +284,19 @@ for (const zpkName of zpks) {
     problems.push(zpkName + ': ' + iconPath + ' is missing')
     continue
   }
-  if (icon.length < PNG_SIGNATURE.length || !icon.subarray(0, 8).equals(PNG_SIGNATURE)) {
-    const head = icon.subarray(0, 8).toString('hex')
-    problems.push(zpkName + ': ' + iconPath + ' is not a PNG (first bytes ' + head + ')')
+  let packagedIcon
+  try {
+    packagedIcon = decodePng(icon, zpkName + ': ' + iconPath)
+  } catch (error) {
+    problems.push(error.message)
     continue
   }
-  if (icon.length < 24) {
-    problems.push(zpkName + ': ' + iconPath + ' is too small to be a PNG')
-    continue
-  }
-  const width = icon.readUInt32BE(16)
-  const height = icon.readUInt32BE(20)
   // The build scales the source icon per device: 80x80 on the small screens
-  // and 124x124 on the large ones. Anything smaller or non-square is wrong.
-  if (width !== height || width < 80 || width > 512) {
-    problems.push(zpkName + ': ' + iconPath + ' is ' + width + 'x' + height + ' (expected a square launcher icon)')
+  // and 124x124 on the large ones. The circle and its transparent corners
+  // have to survive that scaling in every package.
+  const shapeProblems = inspectCircularIcon(packagedIcon, zpkName + ': ' + iconPath, null)
+  if (shapeProblems.length > 0) {
+    problems.push(...shapeProblems)
     continue
   }
   checked += 1
@@ -158,5 +314,11 @@ if (problems.length > 0) {
 }
 
 console.log(
-  'icon check ok: ' + checked + '/' + zpks.length + ' device packages in ' + path.basename(packagePath) + ' carry a PNG icon'
+  'icon check ok: ' +
+    checked +
+    '/' +
+    zpks.length +
+    ' device packages in ' +
+    path.basename(packagePath) +
+    ' carry a circular PNG icon with transparent corners'
 )
