@@ -551,14 +551,16 @@ Page({
       text: t('title'),
     })
 
+    // The top-right corner is outside the circle on round screens, so the page
+    // counter moves to the bottom centre, in the gap left under the button.
     pageWidget = createWidget(widget.TEXT, {
-      x: width - margin - Math.round(96 * scale),
-      y: headerY,
-      w: Math.round(96 * scale),
+      x: round ? 0 : width - margin - Math.round(96 * scale),
+      y: round ? height - Math.round(46 * scale) : headerY,
+      w: round ? width : Math.round(96 * scale),
       h: headerHeight,
       color: SOURCE_COLOR,
       text_size: Math.round(15 * scale),
-      align_h: align.RIGHT,
+      align_h: round ? align.CENTER_H : align.RIGHT,
       align_v: align.CENTER_V,
       text: '',
     })
