@@ -14,13 +14,13 @@ has no API_LEVEL, and a 2.0 mini program does not run there.
 
 Install the current package from the [v1.2.6 release][release]:
 
-[**1139266-Fortune_Cookie-1.2.6-20261204140719.zab**][package] (7.9 MB)
+[**1139266-Fortune_Cookie-1.2.6-20261204141650.zab**][package] (7.9 MB)
 
 Download the `.zab`, copy it to your phone and open it with the Zepp app, or build
 the same package from source — see [Build](#build).
 
 [release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.2.6
-[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.6/1139266-Fortune_Cookie-1.2.6-20261204140719.zab
+[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.6/1139266-Fortune_Cookie-1.2.6-20261204141650.zab
 
 ## Quote database
 
