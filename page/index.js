@@ -1,5 +1,5 @@
 import { createWidget, widget, prop, align, text_style, getTextLayout } from '@zos/ui'
-import { getDeviceInfo } from '@zos/device'
+import { getDeviceInfo, SCREEN_SHAPE_SQUARE } from '@zos/device'
 import { onKey, offKey, KEY_SELECT, KEY_EVENT_CLICK } from '@zos/interaction'
 import { openAssetsSync, readSync, closeSync, statAssetsSync, O_RDONLY } from '@zos/fs'
 import { getText } from '@zos/i18n'
@@ -503,7 +503,15 @@ Page({
     // Round screens clip a rectangle near the corners, so the title is centred
     // on the whole screen (instead of the space left of the page indicator) and
     // the button is narrower and higher, keeping its ends inside the circle.
-    const round = info.screenShape ? info.screenShape !== 'square' : width === height
+    // Zepp OS reports screenShape as the numeric SCREEN_SHAPE_SQUARE constant;
+    // a couple of runtimes expose it as a string instead, and older devices can
+    // omit it entirely, so all three forms are handled here.
+    const square =
+      info.screenShape === SCREEN_SHAPE_SQUARE || info.screenShape === 'square'
+    const round =
+      info.screenShape === undefined || info.screenShape === null
+        ? width === height
+        : !square
 
     const margin = Math.round(30 * scale)
     const buttonHeight = Math.round(72 * scale)

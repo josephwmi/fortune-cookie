@@ -23,6 +23,12 @@ const quotesPath = path.join(root, 'assets', 'raw', 'quotes.json')
 
 const SAMPLE_COUNT = 300
 
+// The layout runs against the screen the watch reports. These defaults can be
+// overridden to run the same checks on a square screen or a smaller watch.
+const PROFILE_WIDTH = Number(process.env.FORTUNE_WIDTH) || 480
+const PROFILE_HEIGHT = Number(process.env.FORTUNE_HEIGHT) || 480
+const PROFILE_SQUARE = process.env.FORTUNE_SHAPE === 'square'
+
 function fail(message) {
   console.error('BENCH FAILED: ' + message)
   process.exit(1)
@@ -99,7 +105,11 @@ const readSync = ({ fd, buffer, options }) => {
 
 const closeSync = (fd) => fs.closeSync(fd)
 const statAssetsSync = ({ path: assetPath }) => fs.statSync(path.join(assetRoot, String(assetPath)))
-const getDeviceInfo = () => ({ width: 480, height: 480 })
+const getDeviceInfo = () => ({
+  width: PROFILE_WIDTH,
+  height: PROFILE_HEIGHT,
+  screenShape: PROFILE_SQUARE ? 0 : 1,
+})
 const onKey = () => {}
 const offKey = () => {}
 
@@ -160,6 +170,8 @@ const sandbox = {
   KEY_SELECT: 13,
   KEY_EVENT_CLICK: 1,
   O_RDONLY: 0,
+  SCREEN_SHAPE_SQUARE: 0,
+  SCREEN_SHAPE_ROUND: 1,
 }
 
 const rssBefore = process.memoryUsage().rss
@@ -196,6 +208,18 @@ try {
 }
 const buildMs = performance.now() - buildStart
 const rssAfterBuild = process.memoryUsage().rss
+
+// Every widget the page creates must stay inside the screen it reported.
+for (const item of createdWidgets) {
+  const { x, y, w, h } = item.props
+  if ([x, y, w, h].some((value) => typeof value !== 'number')) continue
+  if (x < 0 || y < 0 || x + w > PROFILE_WIDTH + 0.5 || y + h > PROFILE_HEIGHT + 0.5) {
+    fail(
+      'widget ' + String(item.type) + ' is outside the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT +
+      ' screen: x=' + x + ' y=' + y + ' w=' + w + ' h=' + h,
+    )
+  }
+}
 
 if (!probe.current()) fail('onInit left the saying empty')
 
@@ -346,6 +370,7 @@ const trim = (text, max) => (text.length > max ? text.slice(0, max - 1) + '...' 
 
 console.log('Fortune Cookie - page/index.js runtime benchmark')
 console.log('  page source     ' + pagePath)
+console.log('  screen          ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' ' + (PROFILE_SQUARE ? 'square' : 'round'))
 console.log('  quotes file     ' + quotesPath + ' (' + quotesSize + ' bytes)')
 console.log('  sayings in file ' + referenceQuotes.length + ' (reference JSON parse)')
 console.log('  read calls      ' + readCalls + ' (' + positionReads + ' with an explicit position)')

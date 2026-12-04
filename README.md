@@ -4,6 +4,12 @@ A small Zepp OS mini program: it shows a random saying from a JSON quote databas
 and has a **NEW FORTUNE** button at the bottom for another one. The watch's
 SELECT key does the same as pressing the button.
 
+## Compatibility
+
+Requires Zepp OS **API_LEVEL 2.0 or newer**. Zepp OS 1.0 watches, including the
+GTR 3, GTR 3 Pro, GTS 3, GTS 4 mini and Band 7, are not supported: 1.0 firmware
+has no API_LEVEL, and a 2.0 mini program does not run there.
+
 ## Download
 
 Install the current package from the [v1.2.5 release][release]:
@@ -122,12 +128,12 @@ then points the [Download](#download) link at the new asset with
 
 ## Layout
 
-- `app.json` — manifest; one `watch` target covering the common Amazfit devices.
+- `app.json` — manifest; one `watch` target covering every Amazfit Zepp OS 2.0+ device.
 - `app.js` — app entry point.
 - `page/index.js` — the page: reads the quotes, draws the text and the button.
 - `assets/raw/quotes.json` — the quote database.
 - `page/i18n/en-US.po` — the page's fixed strings.
-- `assets/watch/icon.png` — app icon (248×248 PNG; the build scales it to each device's icon size).
+- `assets/watch/icon.png` — app icon (240×240 PNG; the build scales it to each device's icon size).
 - `bench/load.mjs` — runs the real page against the real quotes file in Node.
 - `scripts/check-*.mjs`, `scripts/update-readme.mjs` — the build and release guards.
 

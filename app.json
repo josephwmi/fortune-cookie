@@ -5,8 +5,8 @@
     "appName": "Fortune Cookie",
     "appType": "app",
     "version": {
-      "code": 8,
-      "name": "1.2.5"
+      "code": 9,
+      "name": "1.2.6"
     },
     "icon": "icon.png",
     "vender": "Fortune Cookie",
@@ -17,9 +17,9 @@
   ],
   "runtime": {
     "apiVersion": {
-      "compatible": "3.0.0",
-      "target": "3.0.0",
-      "minVersion": "3.0.0"
+      "compatible": "2.0.0",
+      "target": "2.0.0",
+      "minVersion": "2.0.0"
     }
   },
   "targets": {
@@ -33,72 +33,88 @@
       },
       "platforms": [
         {
-          "name": "Amazfit GTR 4",
-          "deviceSource": 7930112
+          "name": "Amazfit Active",
+          "deviceSource": 8323328
         },
         {
-          "name": "Amazfit GTR 4",
-          "deviceSource": 7930113
+          "name": "Amazfit Active",
+          "deviceSource": 8323329
         },
         {
-          "name": "Amazfit GTR 4",
-          "deviceSource": 7864577
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 8913152
         },
         {
-          "name": "Amazfit GTS 4",
-          "deviceSource": 7995648
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 8913153
         },
         {
-          "name": "Amazfit GTS 4",
-          "deviceSource": 7995649
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 8913155
         },
         {
-          "name": "Amazfit GTR 3",
-          "deviceSource": 226
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 8913159
         },
         {
-          "name": "Amazfit GTR 3",
-          "deviceSource": 227
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 10092800
         },
         {
-          "name": "Amazfit GTR 3 Pro",
-          "deviceSource": 229
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 10092801
         },
         {
-          "name": "Amazfit GTR 3 Pro",
-          "deviceSource": 230
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 10092803
         },
         {
-          "name": "Amazfit GTR 3 Pro",
-          "deviceSource": 242
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 10092807
         },
         {
-          "name": "Amazfit GTR 3 Pro",
-          "deviceSource": 6095106
+          "name": "Amazfit Active 2 (Square)",
+          "deviceSource": 10223872
         },
         {
-          "name": "Amazfit GTS 3",
-          "deviceSource": 224
+          "name": "Amazfit Active 2 (Square)",
+          "deviceSource": 10223873
         },
         {
-          "name": "Amazfit GTS 3",
-          "deviceSource": 225
+          "name": "Amazfit Active 2 (Square)",
+          "deviceSource": 10223875
         },
         {
-          "name": "Amazfit T-Rex 2",
-          "deviceSource": 418
+          "name": "Amazfit Active 3 Premium",
+          "deviceSource": 10944768
         },
         {
-          "name": "Amazfit T-Rex 2",
-          "deviceSource": 419
+          "name": "Amazfit Active 3 Premium",
+          "deviceSource": 10944769
         },
         {
-          "name": "Amazfit T-Rex Ultra",
-          "deviceSource": 6553856
+          "name": "Amazfit Active 3 Premium",
+          "deviceSource": 10944771
         },
         {
-          "name": "Amazfit T-Rex Ultra",
-          "deviceSource": 6553857
+          "name": "Amazfit Active 3 Premium",
+          "deviceSource": 10948867
+        },
+        {
+          "name": "Amazfit Active Edge",
+          "deviceSource": 8388864
+        },
+        {
+          "name": "Amazfit Active Edge",
+          "deviceSource": 8388865
+        },
+        {
+          "name": "Amazfit Active Max",
+          "deviceSource": 10813697
+        },
+        {
+          "name": "Amazfit Active Max",
+          "deviceSource": 10813699
         },
         {
           "name": "Amazfit Balance",
@@ -113,48 +129,36 @@
           "deviceSource": 8519939
         },
         {
-          "name": "Amazfit Active",
-          "deviceSource": 8323328
+          "name": "Amazfit Balance 2",
+          "deviceSource": 9568512
         },
         {
-          "name": "Amazfit Active",
-          "deviceSource": 8323329
+          "name": "Amazfit Balance 2",
+          "deviceSource": 9568513
         },
         {
-          "name": "Amazfit Active 2",
-          "deviceSource": 8913152
+          "name": "Amazfit Balance 2",
+          "deviceSource": 9568515
         },
         {
-          "name": "Amazfit Active 2",
-          "deviceSource": 8913153
+          "name": "Amazfit Balance 3",
+          "deviceSource": 11141376
         },
         {
-          "name": "Amazfit Cheetah Pro",
-          "deviceSource": 8126720
+          "name": "Amazfit Balance 3",
+          "deviceSource": 11141377
         },
         {
-          "name": "Amazfit Cheetah Pro",
-          "deviceSource": 8126721
+          "name": "Amazfit Balance 3",
+          "deviceSource": 11141379
         },
         {
-          "name": "Amazfit Cheetah",
-          "deviceSource": 8192256
+          "name": "Amazfit Balance Ultra",
+          "deviceSource": 11075840
         },
         {
-          "name": "Amazfit Cheetah",
-          "deviceSource": 8192257
-        },
-        {
-          "name": "Amazfit Cheetah Square",
-          "deviceSource": 8257793
-        },
-        {
-          "name": "Amazfit GTR Mini",
-          "deviceSource": 250
-        },
-        {
-          "name": "Amazfit GTR Mini",
-          "deviceSource": 251
+          "name": "Amazfit Balance Ultra",
+          "deviceSource": 11075841
         },
         {
           "name": "Amazfit Bip 5",
@@ -163,6 +167,18 @@
         {
           "name": "Amazfit Bip 5",
           "deviceSource": 8454401
+        },
+        {
+          "name": "Amazfit Bip 5 Unity",
+          "deviceSource": 8782081
+        },
+        {
+          "name": "Amazfit Bip 5 Unity",
+          "deviceSource": 8782088
+        },
+        {
+          "name": "Amazfit Bip 5 Unity",
+          "deviceSource": 8782089
         },
         {
           "name": "Amazfit Bip 6",
@@ -175,6 +191,150 @@
         {
           "name": "Amazfit Bip 6",
           "deviceSource": 10158337
+        },
+        {
+          "name": "Amazfit Bip Max",
+          "deviceSource": 11206915
+        },
+        {
+          "name": "Amazfit Cheetah (Round)",
+          "deviceSource": 8192256
+        },
+        {
+          "name": "Amazfit Cheetah (Round)",
+          "deviceSource": 8192257
+        },
+        {
+          "name": "Amazfit Cheetah (Square)",
+          "deviceSource": 8257793
+        },
+        {
+          "name": "Amazfit Cheetah 2 Pro",
+          "deviceSource": 11010304
+        },
+        {
+          "name": "Amazfit Cheetah 2 Pro",
+          "deviceSource": 11010305
+        },
+        {
+          "name": "Amazfit Cheetah 2 Pro",
+          "deviceSource": 11010307
+        },
+        {
+          "name": "Amazfit Cheetah 2 Ultra",
+          "deviceSource": 9961728
+        },
+        {
+          "name": "Amazfit Cheetah 2 Ultra",
+          "deviceSource": 9961729
+        },
+        {
+          "name": "Amazfit Cheetah Pro",
+          "deviceSource": 8126720
+        },
+        {
+          "name": "Amazfit Cheetah Pro",
+          "deviceSource": 8126721
+        },
+        {
+          "name": "Amazfit Falcon",
+          "deviceSource": 414
+        },
+        {
+          "name": "Amazfit Falcon",
+          "deviceSource": 415
+        },
+        {
+          "name": "Amazfit GTR 4",
+          "deviceSource": 7864577
+        },
+        {
+          "name": "Amazfit GTR 4",
+          "deviceSource": 7930112
+        },
+        {
+          "name": "Amazfit GTR 4",
+          "deviceSource": 7930113
+        },
+        {
+          "name": "Amazfit GTR Mini",
+          "deviceSource": 250
+        },
+        {
+          "name": "Amazfit GTR Mini",
+          "deviceSource": 251
+        },
+        {
+          "name": "Amazfit GTS 4",
+          "deviceSource": 7995648
+        },
+        {
+          "name": "Amazfit GTS 4",
+          "deviceSource": 7995649
+        },
+        {
+          "name": "Amazfit T-Rex 2",
+          "deviceSource": 418
+        },
+        {
+          "name": "Amazfit T-Rex 2",
+          "deviceSource": 419
+        },
+        {
+          "name": "Amazfit T-Rex 3",
+          "deviceSource": 8716544
+        },
+        {
+          "name": "Amazfit T-Rex 3",
+          "deviceSource": 8716545
+        },
+        {
+          "name": "Amazfit T-Rex 3",
+          "deviceSource": 8716547
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (44mm)",
+          "deviceSource": 10682624
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (44mm)",
+          "deviceSource": 10682625
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (44mm)",
+          "deviceSource": 10682627
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (48mm)",
+          "deviceSource": 10551552
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (48mm)",
+          "deviceSource": 10551553
+        },
+        {
+          "name": "Amazfit T-Rex 3 Pro (48mm)",
+          "deviceSource": 10551555
+        },
+        {
+          "name": "Amazfit T-Rex Ultra",
+          "deviceSource": 6553856
+        },
+        {
+          "name": "Amazfit T-Rex Ultra",
+          "deviceSource": 6553857
+        },
+        {
+          "name": "Amazfit T-Rex Ultra 2",
+          "deviceSource": 10879232
+        },
+        {
+          "name": "Amazfit T-Rex Ultra 2",
+          "deviceSource": 10879233
+        },
+        {
+          "name": "Amazfit T-Rex Ultra 2",
+          "deviceSource": 10879235
         }
       ],
       "designWidth": 480
