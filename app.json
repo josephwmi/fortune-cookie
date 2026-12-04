@@ -73,6 +73,10 @@
           "deviceSource": 10092807
         },
         {
+          "name": "Amazfit Active 2 (Round)",
+          "deviceSource": 10617091
+        },
+        {
           "name": "Amazfit Active 2 (Square)",
           "deviceSource": 10223872
         },
@@ -141,6 +145,18 @@
           "deviceSource": 9568515
         },
         {
+          "name": "Amazfit Balance 2 XT",
+          "deviceSource": 10486016
+        },
+        {
+          "name": "Amazfit Balance 2 XT",
+          "deviceSource": 10486017
+        },
+        {
+          "name": "Amazfit Balance 2 XT",
+          "deviceSource": 10486019
+        },
+        {
           "name": "Amazfit Balance 3",
           "deviceSource": 11141376
         },
@@ -153,12 +169,32 @@
           "deviceSource": 11141379
         },
         {
+          "name": "Amazfit Balance 3 Ti",
+          "deviceSource": 11145472
+        },
+        {
+          "name": "Amazfit Balance 3 Ti",
+          "deviceSource": 11145473
+        },
+        {
+          "name": "Amazfit Balance 3 Ti",
+          "deviceSource": 11145475
+        },
+        {
           "name": "Amazfit Balance Ultra",
           "deviceSource": 11075840
         },
         {
           "name": "Amazfit Balance Ultra",
           "deviceSource": 11075841
+        },
+        {
+          "name": "Amazfit Balance Ultra",
+          "deviceSource": 11092224
+        },
+        {
+          "name": "Amazfit Balance Ultra",
+          "deviceSource": 11092225
         },
         {
           "name": "Amazfit Bip 5",
@@ -169,16 +205,16 @@
           "deviceSource": 8454401
         },
         {
+          "name": "Amazfit Bip 5 Core",
+          "deviceSource": 8782089
+        },
+        {
           "name": "Amazfit Bip 5 Unity",
           "deviceSource": 8782081
         },
         {
           "name": "Amazfit Bip 5 Unity",
           "deviceSource": 8782088
-        },
-        {
-          "name": "Amazfit Bip 5 Unity",
-          "deviceSource": 8782089
         },
         {
           "name": "Amazfit Bip 6",
@@ -222,11 +258,11 @@
         },
         {
           "name": "Amazfit Cheetah 2 Ultra",
-          "deviceSource": 9961728
+          "deviceSource": 9978112
         },
         {
           "name": "Amazfit Cheetah 2 Ultra",
-          "deviceSource": 9961729
+          "deviceSource": 9978113
         },
         {
           "name": "Amazfit Cheetah Pro",
@@ -235,6 +271,10 @@
         {
           "name": "Amazfit Cheetah Pro",
           "deviceSource": 8126721
+        },
+        {
+          "name": "Amazfit Cheetah Pro",
+          "deviceSource": 8126727
         },
         {
           "name": "Amazfit Falcon",
@@ -255,10 +295,6 @@
         {
           "name": "Amazfit GTR 4",
           "deviceSource": 7930113
-        },
-        {
-          "name": "Amazfit GTR Mini",
-          "deviceSource": 250
         },
         {
           "name": "Amazfit GTR Mini",
@@ -315,6 +351,14 @@
         {
           "name": "Amazfit T-Rex 3 Pro (48mm)",
           "deviceSource": 10551555
+        },
+        {
+          "name": "Amazfit T-Rex Dual Solar",
+          "deviceSource": 11403520
+        },
+        {
+          "name": "Amazfit T-Rex Dual Solar",
+          "deviceSource": 11403521
         },
         {
           "name": "Amazfit T-Rex Ultra",

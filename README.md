@@ -128,7 +128,7 @@ then points the [Download](#download) link at the new asset with
 
 ## Layout
 
-- `app.json` — manifest; one `watch` target covering every Amazfit Zepp OS 2.0+ device.
+- `app.json` — manifest; one `watch` target covering every Amazfit Zepp OS 2.0+ watch in the current device database.
 - `app.js` — app entry point.
 - `page/index.js` — the page: reads the quotes, draws the text and the button.
 - `assets/raw/quotes.json` — the quote database.
