@@ -10,6 +10,21 @@ Requires Zepp OS **API_LEVEL 2.0 or newer**. Zepp OS 1.0 watches, including the
 GTR 3, GTR 3 Pro, GTS 3, GTS 4 mini and Band 7, are not supported: 1.0 firmware
 has no API_LEVEL, and a 2.0 mini program does not run there.
 
+The `watch` target in `app.json` lists 33 models and 87 device sources: every
+Amazfit watch in the current builder device database whose `apiLevel` is 2.0 or
+newer. Rome is left out on purpose, and source `250` is not in the builder data
+at all:
+
+- **Rome** (sources `9830656`, `9830657`, `9830659`) — an unreleased internal
+  model with no public product name, so there is no watch to support yet.
+- **GTR Mini source `250`** — no such source exists in the builder database;
+  the GTR Mini appears there only as `251`.
+
+`.github/workflows/release.yml` builds the package and then runs
+`scripts/check-targets.mjs`, which fails if any source in `app.json` is missing
+from the package's `manifest.json` (or if the package ships a source `app.json`
+does not list).
+
 ## Download
 
 Install the current package from the [v1.2.6 release][release]:

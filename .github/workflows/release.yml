@@ -54,6 +54,13 @@ jobs:
       - name: Check the packaged icon is a PNG
         run: node scripts/check-icon.mjs
 
+      # Every device source in app.json must be in the package's manifest.json,
+      # or the package does not install on a watch the README claims to
+      # support. The check also fails on a source the manifest ships but
+      # app.json does not list.
+      - name: Check every target is in the package
+        run: node scripts/check-targets.mjs
+
       # Catches a loader regression without a watch.
       - name: Run the loader benchmark
         run: node --expose-gc bench/load.mjs
