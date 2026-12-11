@@ -7,7 +7,7 @@
 // between MIN_QUOTE_BYTES and MAX_QUOTE_BYTES long, so a saying outside that
 // range can never be drawn and nothing at runtime would tell you. This also
 // catches an unparsable file, an empty database, duplicate sayings and sayings
-// that are only a word or two apart, which the app would show as two sayings.
+// that are one word apart, which the app would show as two sayings.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,10 +73,13 @@ for (const text of sayings) {
 
 // Two copies of one saying, or two sayings that differ only by a word, read as
 // the same line to a user. The text is compared without its author, punctuation
-// and case; a 95% letter match counts as the same saying. Pairs are only
-// compared when they share their first or last 24 characters, which keeps the
-// check fast on a long file.
+// and case, in two ways: a 95% letter match, and a word match where at most one
+// word differs, so "the thief of joy" and "the thief of happiness" are the same
+// saying even though the letters differ a lot. Either one fails the build, so
+// the database holds each saying once. Pairs are only compared when they share
+// their first or last 24 characters, which keeps the check fast on a long file.
 const NEAR_DUPLICATE_MATCH = 0.95
+const MAX_WORD_CHANGES = 1
 
 function comparableText(saying) {
   const cut = saying.lastIndexOf(' -- ')
@@ -101,6 +104,40 @@ function editDistance(a, b) {
   return previous[b.length]
 }
 
+function words(saying) {
+  const text = comparableText(saying)
+  return text ? text.split(' ') : []
+}
+
+// Word-level distance: how many words must be swapped, added or removed. Gives
+// up once the count passes `limit`, so a long pair stays cheap.
+function wordDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    let best = i
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (row[j] < best) best = row[j]
+    }
+    if (best > limit) return limit + 1
+    previous = row
+  }
+  return previous[b.length]
+}
+
+// True when the two sayings read as the same one: 95% of the letters match, or
+// at most one word differs.
+function isNearDuplicate(one, other) {
+  const left = comparableText(one)
+  const right = comparableText(other)
+  const longest = Math.max(left.length, right.length)
+  if (longest === 0) return false
+  if (1 - editDistance(left, right) / longest >= NEAR_DUPLICATE_MATCH) return true
+  return wordDistance(words(one), words(other), MAX_WORD_CHANGES) <= MAX_WORD_CHANGES
+}
+
 function nearDuplicatePairs(list) {
   const items = list.map((saying) => ({ saying, text: comparableText(saying) }))
   const blocks = new Map()
@@ -123,12 +160,8 @@ function nearDuplicatePairs(list) {
         const key = left + ':' + right
         if (checked.has(key)) continue
         checked.add(key)
-        const one = items[left]
-        const other = items[right]
-        const longest = Math.max(one.text.length, other.text.length)
-        if (longest === 0) continue
-        const match = 1 - editDistance(one.text, other.text) / longest
-        if (match >= NEAR_DUPLICATE_MATCH) pairs.push([one.saying, other.saying, match])
+        if (!isNearDuplicate(items[left].saying, items[right].saying)) continue
+        pairs.push([items[left].saying, items[right].saying])
       }
     }
   }
@@ -160,19 +193,19 @@ if (tooLong.length > 0) {
 if (duplicates.length > 0) {
   console.warn('  warning: ' + duplicates.length + ' duplicate saying(s), e.g. ' + JSON.stringify(duplicates[0]))
 }
-if (nearDuplicates.length > 0) {
-  problems.push(
-    nearDuplicates.length +
-      ' pair(s) of near-duplicate sayings (95% or more the same), e.g. ' +
-      JSON.stringify(nearDuplicates[0][0].slice(0, 50)) +
-      ' and ' +
-      JSON.stringify(nearDuplicates[0][1].slice(0, 50))
-  )
-}
-
 if (problems.length > 0) {
   for (const problem of problems) console.error('  ' + problem)
   fail(problems.length + ' problem(s) in assets/raw/quotes.json')
+}
+
+if (nearDuplicates.length > 0) {
+  for (const [one, other] of nearDuplicates) {
+    console.error('  near-duplicate: ' + JSON.stringify(one) + ' / ' + JSON.stringify(other))
+  }
+  fail(
+    nearDuplicates.length +
+      ' pair(s) of near-duplicate sayings (95% of the letters or one word apart) - merge each pair or remove the copy'
+  )
 }
 
 console.log(
