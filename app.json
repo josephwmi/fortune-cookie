@@ -5,8 +5,8 @@
     "appName": "Fortune Cookie",
     "appType": "app",
     "version": {
-      "code": 13,
-      "name": "1.2.10"
+      "code": 14,
+      "name": "1.2.11"
     },
     "icon": "icon.png",
     "vender": "Fortune Cookie",

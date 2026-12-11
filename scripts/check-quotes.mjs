@@ -6,8 +6,9 @@
 // page/index.js reads a 2 KB window of the file and only keeps string literals
 // between MIN_QUOTE_BYTES and MAX_QUOTE_BYTES long, so a saying outside that
 // range can never be drawn and nothing at runtime would tell you. This also
-// catches an unparsable file, an empty database, duplicate sayings and sayings
-// that are one word apart, which the app would show as two sayings.
+// catches an unparsable file, an empty database, duplicate sayings, sayings
+// that are one word apart and sayings with control characters the watch cannot
+// draw. The last two would show as a second copy or as broken text.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -64,6 +65,9 @@ const shortest = Math.min(...sayings.map(bytes))
 const longest = Math.max(...sayings.map(bytes))
 const tooShort = sayings.filter((text) => bytes(text) < MIN_QUOTE_BYTES)
 const tooLong = sayings.filter((text) => bytes(text) > MAX_QUOTE_BYTES)
+// Backspace, bell and the other control characters come from old terminal text.
+// The watch cannot draw them, so a saying that holds one shows broken text.
+const withControlChars = sayings.filter((text) => /[\u0000-\u001f\u007f]/.test(text))
 const seen = new Set()
 const duplicates = []
 for (const text of sayings) {
@@ -188,6 +192,13 @@ if (tooLong.length > 0) {
       ' bytes can never be shown, e.g. ' +
       JSON.stringify(tooLong[0].slice(0, 60)) +
       '...'
+  )
+}
+if (withControlChars.length > 0) {
+  problems.push(
+    withControlChars.length +
+      ' saying(s) hold control characters the watch cannot draw, e.g. ' +
+      JSON.stringify(withControlChars[0].slice(0, 60))
   )
 }
 if (duplicates.length > 0) {
