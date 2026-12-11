@@ -577,7 +577,9 @@ Page({
       width: quoteWidth,
       height: quoteBottom - quoteY,
       baseSize: Math.round(34 * scale),
-      minSize: Math.round(15 * scale),
+      // The text never shrinks past this size; a saying that still does not
+      // fit is split into pages instead, so it stays readable on a small watch.
+      minSize: Math.round(28 * scale),
       sourceSize: sourceSize,
       sourceGap: Math.round(8 * scale),
       sourceMaxHeight: Math.round((quoteBottom - quoteY) * 0.4),

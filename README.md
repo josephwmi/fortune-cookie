@@ -83,8 +83,9 @@ duplicate and on invalid JSON.
 A saying with a trailing ` -- Author` (or `-- Seen on ...`) is drawn on two
 lines: the saying itself, and the attribution in a smaller grey line under it.
 When the attribution would not fit, it stays at the end of the saying instead.
-A saying that does not fit the screen is split into pages; **NEW FORTUNE** then
-shows **NEXT PAGE** until the last page, and the header shows the page number.
+The text shrinks only down to 28 px on a 480-wide screen (about 21 px on a 360
+screen); a saying that still does not fit is split into pages. **NEW FORTUNE** then shows **NEXT PAGE** until the last
+page, and the header shows the page number.
 
 ## Build
 
@@ -160,5 +161,9 @@ database (Debian's fortunes, including the `debian`, `computers`, `linux` and
 terms; see the Debian `fortune-mod` package for the exact notices. Replace
 `assets/raw/quotes.json` with your own sayings if you redistribute this app.
 
-Some fortunes are quoted IRC conversations from the 1990s and a few are rude;
-review the file before shipping it to a wider audience.
+The file was cleaned for a wide audience: sayings that were rude, sexual or
+abusive, IRC and mailing-list transcripts, and old computer jargon were removed,
+together with the whole `debian`, `linux`, `linuxcookie`, `perl` and `computers`
+categories. 83 general sayings were added to the `wisdom` category, and near
+copies of the same saying were merged down to the cleaner text. 10,730 sayings
+in 1-300 bytes remain.

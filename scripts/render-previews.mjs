@@ -100,7 +100,7 @@ const quoteBottom = Math.round(buttonY - r(26))
 const sourceSize = r(16)
 const sourceGap = r(8)
 const baseSize = r(34)
-const minSize = r(15)
+const minSize = r(28)
 const sourceMaxHeight = Math.round((quoteBottom - quoteY) * 0.4)
 
 const measureEl = document.getElementById('measure')
