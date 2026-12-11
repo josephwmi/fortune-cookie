@@ -78,7 +78,7 @@ than falling back to the built-in sayings.
 A saying is only shown when it is between 1 and 1024 bytes long, so anything
 shorter or longer could sit in the file unseen. `scripts/check-quotes.mjs`
 (run by `scripts/build.sh`) parses the file and fails on such a saying, on a
-duplicate and on invalid JSON.
+duplicate, on two sayings that are 95% or more the same, and on invalid JSON.
 
 A saying with a trailing ` -- Author` (or `-- Seen on ...`) is drawn on two
 lines: the saying itself, and the attribution in a smaller grey line under it.

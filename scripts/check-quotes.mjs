@@ -6,7 +6,8 @@
 // page/index.js reads a 2 KB window of the file and only keeps string literals
 // between MIN_QUOTE_BYTES and MAX_QUOTE_BYTES long, so a saying outside that
 // range can never be drawn and nothing at runtime would tell you. This also
-// catches an unparsable file, an empty database and duplicate sayings.
+// catches an unparsable file, an empty database, duplicate sayings and sayings
+// that are only a word or two apart, which the app would show as two sayings.
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +71,72 @@ for (const text of sayings) {
   else seen.add(text)
 }
 
+// Two copies of one saying, or two sayings that differ only by a word, read as
+// the same line to a user. The text is compared without its author, punctuation
+// and case; a 95% letter match counts as the same saying. Pairs are only
+// compared when they share their first or last 24 characters, which keeps the
+// check fast on a long file.
+const NEAR_DUPLICATE_MATCH = 0.95
+
+function comparableText(saying) {
+  const cut = saying.lastIndexOf(' -- ')
+  const base = cut > 0 ? saying.slice(0, cut) : saying
+  return base
+    .replace(/^["\u2018\u201c]+|["\u2019\u201d]+$/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function editDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 40) return 999
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    previous = row
+  }
+  return previous[b.length]
+}
+
+function nearDuplicatePairs(list) {
+  const items = list.map((saying) => ({ saying, text: comparableText(saying) }))
+  const blocks = new Map()
+  items.forEach((item, index) => {
+    const head = item.text.slice(0, 24)
+    const tail = item.text.slice(-24)
+    for (const key of ['h:' + head, 't:' + tail]) {
+      if (!blocks.has(key)) blocks.set(key, [])
+      blocks.get(key).push(index)
+    }
+  })
+
+  const pairs = []
+  const checked = new Set()
+  for (const indexes of blocks.values()) {
+    for (let i = 0; i < indexes.length; i++) {
+      for (let j = i + 1; j < indexes.length; j++) {
+        const left = indexes[i]
+        const right = indexes[j]
+        const key = left + ':' + right
+        if (checked.has(key)) continue
+        checked.add(key)
+        const one = items[left]
+        const other = items[right]
+        const longest = Math.max(one.text.length, other.text.length)
+        if (longest === 0) continue
+        const match = 1 - editDistance(one.text, other.text) / longest
+        if (match >= NEAR_DUPLICATE_MATCH) pairs.push([one.saying, other.saying, match])
+      }
+    }
+  }
+  return pairs
+}
+
+const nearDuplicates = nearDuplicatePairs(sayings)
+
 const problems = []
 if (tooShort.length > 0) {
   problems.push(
@@ -92,6 +159,15 @@ if (tooLong.length > 0) {
 }
 if (duplicates.length > 0) {
   console.warn('  warning: ' + duplicates.length + ' duplicate saying(s), e.g. ' + JSON.stringify(duplicates[0]))
+}
+if (nearDuplicates.length > 0) {
+  problems.push(
+    nearDuplicates.length +
+      ' pair(s) of near-duplicate sayings (95% or more the same), e.g. ' +
+      JSON.stringify(nearDuplicates[0][0].slice(0, 50)) +
+      ' and ' +
+      JSON.stringify(nearDuplicates[0][1].slice(0, 50))
+  )
 }
 
 if (problems.length > 0) {
