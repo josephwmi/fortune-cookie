@@ -80,10 +80,16 @@ for (const text of sayings) {
 // and case, in two ways: a 95% letter match, and a word match where at most one
 // word differs, so "the thief of joy" and "the thief of happiness" are the same
 // saying even though the letters differ a lot. Either one fails the build, so
-// the database holds each saying once. Pairs are only compared when they share
-// their first or last 24 characters, which keeps the check fast on a long file.
+// the database holds each saying once. Letter matches are only compared when
+// the pair shares its first or last 24 characters. Word matches are found with
+// a delete-one-word index: if one word differs, added or removed, the two
+// sayings have the same words after one word is dropped from each. That also
+// catches one-word changes near the start of a short saying. The word match
+// needs at least two shared words, so two-word sayings that share only one
+// word (like "Buckle up" and "Serfs up") are not called near-duplicates.
 const NEAR_DUPLICATE_MATCH = 0.95
 const MAX_WORD_CHANGES = 1
+const MIN_SHARED_WORDS = 2
 
 function comparableText(saying) {
   const cut = saying.lastIndexOf(' -- ')
@@ -131,26 +137,55 @@ function wordDistance(a, b, limit) {
   return previous[b.length]
 }
 
+// How many words the two lists have in common, with repeats counted once each.
+function sharedWordCount(left, right) {
+  const counts = new Map()
+  for (const word of left) counts.set(word, (counts.get(word) || 0) + 1)
+  let shared = 0
+  for (const word of right) {
+    const count = counts.get(word) || 0
+    if (count > 0) {
+      shared += 1
+      counts.set(word, count - 1)
+    }
+  }
+  return shared
+}
+
 // True when the two sayings read as the same one: 95% of the letters match, or
-// at most one word differs.
+// at most one word differs and at least two words are shared.
 function isNearDuplicate(one, other) {
   const left = comparableText(one)
   const right = comparableText(other)
   const longest = Math.max(left.length, right.length)
   if (longest === 0) return false
   if (1 - editDistance(left, right) / longest >= NEAR_DUPLICATE_MATCH) return true
-  return wordDistance(words(one), words(other), MAX_WORD_CHANGES) <= MAX_WORD_CHANGES
+  const leftWords = words(one)
+  const rightWords = words(other)
+  if (wordDistance(leftWords, rightWords, MAX_WORD_CHANGES) > MAX_WORD_CHANGES) return false
+  return sharedWordCount(leftWords, rightWords) >= MIN_SHARED_WORDS
 }
 
 function nearDuplicatePairs(list) {
   const items = list.map((saying) => ({ saying, text: comparableText(saying) }))
   const blocks = new Map()
+  const addToBlock = (key, index) => {
+    if (!blocks.has(key)) blocks.set(key, [])
+    blocks.get(key).push(index)
+  }
   items.forEach((item, index) => {
     const head = item.text.slice(0, 24)
     const tail = item.text.slice(-24)
-    for (const key of ['h:' + head, 't:' + tail]) {
-      if (!blocks.has(key)) blocks.set(key, [])
-      blocks.get(key).push(index)
+    addToBlock('h:' + head, index)
+    addToBlock('t:' + tail, index)
+    // Every non-empty word list the saying becomes after removing zero or one
+    // word. A one-word saying has no such signature, so two sayings of one
+    // word are left to the letter rule.
+    const list = item.text ? item.text.split(' ') : []
+    addToBlock('w:' + list.join(' '), index)
+    for (let cut = 0; cut < list.length; cut++) {
+      const rest = list.slice(0, cut).concat(list.slice(cut + 1))
+      if (rest.length > 0) addToBlock('w:' + rest.join(' '), index)
     }
   })
 
@@ -161,6 +196,7 @@ function nearDuplicatePairs(list) {
       for (let j = i + 1; j < indexes.length; j++) {
         const left = indexes[i]
         const right = indexes[j]
+        if (left === right) continue
         const key = left + ':' + right
         if (checked.has(key)) continue
         checked.add(key)
@@ -215,7 +251,7 @@ if (nearDuplicates.length > 0) {
   }
   fail(
     nearDuplicates.length +
-      ' pair(s) of near-duplicate sayings (95% of the letters or one word apart) - merge each pair or remove the copy'
+      ' pair(s) of near-duplicate sayings (95% of the letters, or one word apart with at least two shared words) - merge each pair or remove the copy'
   )
 }
 

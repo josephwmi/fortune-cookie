@@ -79,10 +79,11 @@ A saying is only shown when it is between 1 and 1024 bytes long, so anything
 shorter or longer could sit in the file unseen. `scripts/check-quotes.mjs`
 (run by `scripts/build.sh`) parses the file and fails on such a saying, on a
 duplicate, on two sayings that are 95% or more the same, on two sayings that are
-one word apart (such as "the thief of joy" and "the thief of happiness"), on a
-saying with control characters (such as a backspace from old terminal text), and
-on invalid JSON. Each saying must therefore be in the file once, and it must be
-plain text.
+one word apart and share at least two words (such as "the thief of joy" and
+"the thief of happiness"; two-word sayings that share only one word, such as
+"Keep cool" and "Keep refrigerated", are not near-duplicates), on a saying with
+control characters (such as a backspace from old terminal text), and on invalid
+JSON. Each saying must therefore be in the file once, and it must be plain text.
 
 A saying with a trailing ` -- Author` (or `-- Seen on ...`) is drawn on two
 lines: the saying itself, and the attribution in a smaller grey line under it.
@@ -169,5 +170,5 @@ The file was cleaned for a wide audience: sayings that were rude, sexual or
 abusive, IRC and mailing-list transcripts, and old computer jargon were removed,
 together with the whole `debian`, `linux`, `linuxcookie`, `perl` and `computers`
 categories. 83 general sayings were added to the `wisdom` category, and near
-copies of the same saying were merged down to the cleaner text. 10,686 sayings
+copies of the same saying were merged down to the cleaner text. 10,634 sayings
 in 1-300 bytes remain.

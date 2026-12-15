@@ -1,4 +1,4 @@
-import { createWidget, widget, prop, align, text_style, getTextLayout } from '@zos/ui'
+import { createWidget, widget, prop, align, text_style, getTextLayout, setStatusBarVisible } from '@zos/ui'
 import { getDeviceInfo, SCREEN_SHAPE_SQUARE } from '@zos/device'
 import { onKey, offKey, KEY_SELECT, KEY_EVENT_CLICK } from '@zos/interaction'
 import { openAssetsSync, readSync, closeSync, statAssetsSync, O_RDONLY } from '@zos/fs'
@@ -217,7 +217,10 @@ function sampleQuote(previous) {
     if (size <= 0) return fallbackQuote(previous)
 
     fd = openAssetsSync({ path: QUOTES_PATH, flag: O_RDONLY })
-    if (typeof fd !== 'number' || fd < 0) return fallbackQuote(previous)
+    // The runtime returns a number on some OS versions and a file handle
+    // object on others (the simulator on OS 5 does); both are valid.
+    const validHandle = (typeof fd === 'number' && fd >= 0) || (fd !== null && typeof fd === 'object')
+    if (!validHandle) return fallbackQuote(previous)
 
     const buffer = new ArrayBuffer(WINDOW_SIZE)
     const bytes = new Uint8Array(buffer)
@@ -512,6 +515,15 @@ Page({
       info.screenShape === undefined || info.screenShape === null
         ? width === height
         : !square
+
+    // Square screens have a system status bar over the top of the page. Hide
+    // it so the title and page counter are visible and the text gets the full
+    // screen height.
+    if (square) {
+      try {
+        setStatusBarVisible(false)
+      } catch (error) {}
+    }
 
     const margin = Math.round(30 * scale)
     const buttonHeight = Math.round(72 * scale)

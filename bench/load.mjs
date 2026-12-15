@@ -166,6 +166,7 @@ const sandbox = {
   offKey,
   getTextLayout,
   getText: (key) => key,
+  setStatusBarVisible: () => {},
   Vibrator,
   KEY_SELECT: 13,
   KEY_EVENT_CLICK: 1,
