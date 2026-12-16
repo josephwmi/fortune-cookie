@@ -88,6 +88,7 @@ let assetRoot = path.join(root, 'assets')
 let readFailure = 'none'
 
 const openAssetsSync = (option) => {
+  if (readFailure === 'openFails') throw new Error('open failed')
   const assetPath = option && option.path
   const flag = option && option.flag
   if (readFailure === 'openNeedsDefaultFlag' && flag !== undefined) {
@@ -99,6 +100,7 @@ const openAssetsSync = (option) => {
 // The page reads windows at explicit positions; the mock must honour the
 // position the same way the watch file API does.
 const readSync = ({ fd, buffer, options }) => {
+  if (readFailure === 'readThrows') throw new Error('read failed')
   if (readFailure === 'throwWithPosition' && options && typeof options.position === 'number') {
     throw new Error('position read failed')
   }
@@ -111,7 +113,7 @@ const readSync = ({ fd, buffer, options }) => {
   if (position !== null) positionReads += 1
   const used = process.memoryUsage().heapUsed
   if (used > peakHeap) peakHeap = used
-  if (readFailure === 'returnsZero' || readFailure === 'noStatAndZero') return 0
+  if (readFailure === 'returnsZero') return 0
   return count
 }
 
@@ -123,7 +125,7 @@ const closeSync = (fd) => {
   fs.closeSync(fd)
 }
 const statAssetsSync = ({ path: assetPath }) => {
-  if (readFailure === 'noStat' || readFailure === 'noStatAndZero') return undefined
+  if (readFailure === 'noStat') return undefined
   return fs.statSync(path.join(assetRoot, String(assetPath)))
 }
 const getDeviceInfo = () => ({
@@ -149,6 +151,7 @@ const instrumented =
   stripped +
   '\n;globalThis.__fortuneProbe = {' +
   '\n  current: () => currentQuote,' +
+  '\n  loadError: () => lastLoadError,' +
   '\n  page: () => page,' +
   '\n  pages: () => (prepared ? prepared.pages.length : 0),' +
   '\n  press: () => showQuote(),' +
@@ -392,16 +395,15 @@ console.log('  small databases  ' + smallResults.join(', '))
 // --- Faulty firmware reads -----------------------------------------------
 // Some watch firmware versions differ in small ways: readSync may report 0
 // after a successful read, reject an explicit position, closeSync may throw,
-// statAssetsSync may fail, or openAssetsSync may reject the flag. None of
-// these may push the app back to the built-in fallback sayings.
+// or openAssetsSync may reject the flag. None of these may push the app back
+// to the built-in fallback sayings. Hard failures must fall back and record a
+// short diagnostic reason.
 
 const faultModes = [
   ['read returns 0', 'returnsZero'],
   ['read throws on position', 'throwWithPosition'],
   ['close throws', 'closeThrows'],
-  ['stat fails', 'noStat'],
   ['open needs default flag', 'openNeedsDefaultFlag'],
-  ['stat fails + read returns 0', 'noStatAndZero'],
 ]
 for (const [label, mode] of faultModes) {
   readFailure = mode
@@ -417,7 +419,29 @@ for (const [label, mode] of faultModes) {
     readFailure = 'none'
   }
 }
+
+const diagnostics = [
+  ['stat missing', 'noStat', 'missing file'],
+  ['open fails', 'openFails', 'open failed'],
+  ['all reads throw', 'readThrows', 'read failed'],
+]
+for (const [label, mode, expected] of diagnostics) {
+  readFailure = mode
+  try {
+    const value = probe.sample('')
+    if (!FALLBACK_SET.has(value)) fail(label + ': expected the built-in fallback saying')
+    if (probe.loadError() !== expected) {
+      fail(label + ': recorded diagnostic ' + JSON.stringify(probe.loadError()) + ', expected ' + JSON.stringify(expected))
+    }
+  } finally {
+    readFailure = 'none'
+  }
+}
+const recovered = probe.sample('')
+if (!referenceSet.has(recovered)) fail('the loader did not recover after the diagnostic checks')
+if (probe.loadError()) fail('the diagnostic was not cleared after a good load: ' + probe.loadError())
 console.log('  faulty reads ok  ' + faultModes.map(([label]) => label).join(', '))
+console.log('  diagnostics ok   ' + diagnostics.map(([label, , reason]) => label + ' -> ' + reason).join(', '))
 
 // --- Report --------------------------------------------------------------
 

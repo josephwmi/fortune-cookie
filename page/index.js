@@ -207,18 +207,18 @@ function pickDifferent(found, previous) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
-// Other roots some firmware versions use for the /assets directory. The
-// documented path is tried first; the rest are a safety net so a watch that
-// resolves paths differently still finds the database.
-const QUOTES_PATHS = [
-  QUOTES_PATH,
-  'assets://raw/quotes.json',
-  'assets/raw/quotes.json',
-  '/assets/raw/quotes.json',
-]
-
 const READ_ATTEMPTS = 8
 const SEQUENTIAL_CHUNKS = 4
+
+// Why the last attempt to read quotes.json failed, kept for diagnostics and
+// written to the watch log when the reason changes.
+let lastLoadError = ''
+
+function noteLoadError(reason) {
+  if (lastLoadError === reason) return
+  lastLoadError = reason
+  console.log('fortune: ' + QUOTES_PATH + ' not loaded - ' + reason)
+}
 
 function isValidHandle(handle) {
   if (typeof handle === 'number') return handle >= 0
@@ -257,28 +257,29 @@ function readAtPosition(fd, buffer, bytes, position, length, previous) {
   return { threw: false, pick: pickFromBuffer(bytes, bytesRead, length, previous) }
 }
 
-function statQuoteSize(path) {
+function quoteFileSize() {
   try {
-    const stat = statAssetsSync({ path })
-    if (!stat) return 0
-    const record = Array.isArray(stat) ? stat[0] : stat
-    if (!record) return 0
-    const size = typeof record.size === 'number' ? record.size : Number(record.size)
-    return isFinite(size) && size > 0 ? Math.floor(size) : 0
+    const stat = statAssetsSync({ path: QUOTES_PATH })
+    if (!stat || typeof stat.size !== 'number' || !(stat.size > 0)) {
+      noteLoadError(stat ? 'bad file size' : 'missing file')
+      return 0
+    }
+    return stat.size
   } catch (error) {
+    noteLoadError('stat failed')
     return 0
   }
 }
 
-function openQuoteFile(path) {
+function openQuoteFile() {
   let handle = null
   try {
-    handle = openAssetsSync({ path, flag: O_RDONLY })
+    handle = openAssetsSync({ path: QUOTES_PATH, flag: O_RDONLY })
   } catch (error) {}
   if (isValidHandle(handle)) return handle
   try {
     // The flag is optional, and older firmware may reject an explicit flag.
-    handle = openAssetsSync({ path })
+    handle = openAssetsSync({ path: QUOTES_PATH })
   } catch (error) {
     return null
   }
@@ -286,12 +287,15 @@ function openQuoteFile(path) {
 }
 
 // Reads a few windows from the start of the file with plain sequential reads,
-// without any seek or position. Used when stat fails or positioned reads are
-// not supported. This still samples the database, never the built-in fallback.
-function sequentialPick(path, previous) {
-  const fd = openQuoteFile(path)
-  if (!isValidHandle(fd)) return ''
+// without any seek or position. Used when positioned reads are not supported.
+function sequentialPick(previous) {
+  const fd = openQuoteFile()
+  if (!isValidHandle(fd)) {
+    noteLoadError('open failed')
+    return ''
+  }
   let lastSeen = ''
+  let readError = false
   try {
     const buffer = new ArrayBuffer(WINDOW_SIZE)
     const bytes = new Uint8Array(buffer)
@@ -300,6 +304,7 @@ function sequentialPick(path, previous) {
       try {
         bytesRead = readSync({ fd, buffer })
       } catch (error) {
+        readError = true
         break
       }
       const pick = pickFromBuffer(bytes, bytesRead, WINDOW_SIZE, previous)
@@ -312,55 +317,66 @@ function sequentialPick(path, previous) {
   } finally {
     safeClose(fd)
   }
+  if (!lastSeen) noteLoadError(readError ? 'read failed' : 'no sayings found')
   return lastSeen
-}
-
-function sampleFromPath(path, previous) {
-  const size = statQuoteSize(path)
-  // If the size cannot be read, do not give up on the file: open it and read
-  // sequential windows until sayings show up.
-  if (size <= 0) return sequentialPick(path, previous)
-
-  const fd = openQuoteFile(path)
-  if (!isValidHandle(fd)) return ''
-  try {
-    const buffer = new ArrayBuffer(WINDOW_SIZE)
-    const bytes = new Uint8Array(buffer)
-
-    // A database no larger than one window is read whole: there is no random
-    // offset to pick, and an offset inside a saying would only yield fragments.
-    if (size <= WINDOW_SIZE) {
-      const result = readAtPosition(fd, buffer, bytes, 0, size, previous)
-      if (result.pick) return result.pick
-    } else {
-      let lastSeen = ''
-      for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
-        const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
-        const result = readAtPosition(fd, buffer, bytes, position, WINDOW_SIZE, previous)
-        if (result.threw) break
-        if (!result.pick) continue
-        if (result.pick !== previous) return result.pick
-        lastSeen = result.pick
-      }
-      if (lastSeen) return lastSeen
-    }
-  } finally {
-    // A close failure must never discard a saying that was already read.
-    safeClose(fd)
-  }
-  return sequentialPick(path, previous)
 }
 
 // Reads a window of the file from a random offset and returns one of the sayings
 // inside it. `previous` is avoided so pressing the button changes the saying.
 function sampleQuote(previous) {
-  for (let i = 0; i < QUOTES_PATHS.length; i++) {
-    try {
-      const pick = sampleFromPath(QUOTES_PATHS[i], previous)
-      if (pick) return pick
-    } catch (error) {
-      console.log('fortune: cannot read ' + QUOTES_PATHS[i] + ' - ' + error)
+  try {
+    const size = quoteFileSize()
+    if (size <= 0) return fallbackQuote(previous)
+
+    const fd = openQuoteFile()
+    if (!isValidHandle(fd)) {
+      noteLoadError('open failed')
+      return fallbackQuote(previous)
     }
+
+    try {
+      const buffer = new ArrayBuffer(WINDOW_SIZE)
+      const bytes = new Uint8Array(buffer)
+
+      // A database no larger than one window is read whole: there is no random
+      // offset to pick, and an offset inside a saying would only yield fragments.
+      if (size <= WINDOW_SIZE) {
+        const result = readAtPosition(fd, buffer, bytes, 0, size, previous)
+        if (!result.threw && result.pick) {
+          lastLoadError = ''
+          return result.pick
+        }
+      } else {
+        let lastSeen = ''
+        for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+          const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
+          const result = readAtPosition(fd, buffer, bytes, position, WINDOW_SIZE, previous)
+          if (result.threw) break
+          if (!result.pick) continue
+          if (result.pick !== previous) {
+            lastLoadError = ''
+            return result.pick
+          }
+          lastSeen = result.pick
+        }
+        if (lastSeen) {
+          lastLoadError = ''
+          return lastSeen
+        }
+      }
+    } finally {
+      // A close failure must never discard a saying that was already read.
+      safeClose(fd)
+    }
+
+    const pick = sequentialPick(previous)
+    if (pick) {
+      lastLoadError = ''
+      return pick
+    }
+    if (!lastLoadError) noteLoadError('no sayings found')
+  } catch (error) {
+    noteLoadError('error: ' + error)
   }
   return fallbackQuote(previous)
 }
