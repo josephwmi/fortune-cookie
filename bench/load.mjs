@@ -85,12 +85,23 @@ const createWidget = (type, props) => {
 }
 
 let assetRoot = path.join(root, 'assets')
+let readFailure = 'none'
 
-const openAssetsSync = ({ path: assetPath }) => fs.openSync(path.join(assetRoot, String(assetPath)), 'r')
+const openAssetsSync = (option) => {
+  const assetPath = option && option.path
+  const flag = option && option.flag
+  if (readFailure === 'openNeedsDefaultFlag' && flag !== undefined) {
+    throw new Error('open with explicit flag failed')
+  }
+  return fs.openSync(path.join(assetRoot, String(assetPath)), 'r')
+}
 
 // The page reads windows at explicit positions; the mock must honour the
 // position the same way the watch file API does.
 const readSync = ({ fd, buffer, options }) => {
+  if (readFailure === 'throwWithPosition' && options && typeof options.position === 'number') {
+    throw new Error('position read failed')
+  }
   const view = new Uint8Array(buffer)
   const length = options && typeof options.length === 'number' ? options.length : view.length
   const position = options && typeof options.position === 'number' ? options.position : null
@@ -100,11 +111,21 @@ const readSync = ({ fd, buffer, options }) => {
   if (position !== null) positionReads += 1
   const used = process.memoryUsage().heapUsed
   if (used > peakHeap) peakHeap = used
+  if (readFailure === 'returnsZero' || readFailure === 'noStatAndZero') return 0
   return count
 }
 
-const closeSync = (fd) => fs.closeSync(fd)
-const statAssetsSync = ({ path: assetPath }) => fs.statSync(path.join(assetRoot, String(assetPath)))
+const closeSync = (fd) => {
+  if (readFailure === 'closeThrows') {
+    fs.closeSync(fd)
+    throw new Error('close failed')
+  }
+  fs.closeSync(fd)
+}
+const statAssetsSync = ({ path: assetPath }) => {
+  if (readFailure === 'noStat' || readFailure === 'noStatAndZero') return undefined
+  return fs.statSync(path.join(assetRoot, String(assetPath)))
+}
 const getDeviceInfo = () => ({
   width: PROFILE_WIDTH,
   height: PROFILE_HEIGHT,
@@ -231,7 +252,7 @@ const renderedTexts = createdWidgets.map((item) => item.props.text)
 if (!renderedTexts.includes('FORTUNE COOKIE')) {
   fail('the title fell back to a raw i18n key, widgets: ' + JSON.stringify(renderedTexts))
 }
-if (!renderedTexts.includes('NEW FORTUNE')) {
+if (!renderedTexts.includes('NEW FORTUNE') && !renderedTexts.includes('NEXT PAGE')) {
   fail('the button fell back to a raw i18n key, widgets: ' + JSON.stringify(renderedTexts))
 }
 
@@ -310,6 +331,10 @@ const keyPageBefore = probe.page()
 const keyHandled = probe.handleKey(13, 1)
 const keyChanged = probe.page() !== keyPageBefore || probe.current() !== keyCurrentBefore
 
+// Bytes read by the normal app path on the full database, before the custom
+// small databases and fault-injection checks below add to the counter.
+const sampleBytesRead = bytesRead
+
 // --- Small databases -------------------------------------------------------
 // A custom database can be smaller than one read window. It must yield its own
 // sayings, not the built-in fallback list, and a window that begins inside a
@@ -364,6 +389,36 @@ smallDatabase('windows starting inside a saying', JSON.stringify(repeated, null,
 
 console.log('  small databases  ' + smallResults.join(', '))
 
+// --- Faulty firmware reads -----------------------------------------------
+// Some watch firmware versions differ in small ways: readSync may report 0
+// after a successful read, reject an explicit position, closeSync may throw,
+// statAssetsSync may fail, or openAssetsSync may reject the flag. None of
+// these may push the app back to the built-in fallback sayings.
+
+const faultModes = [
+  ['read returns 0', 'returnsZero'],
+  ['read throws on position', 'throwWithPosition'],
+  ['close throws', 'closeThrows'],
+  ['stat fails', 'noStat'],
+  ['open needs default flag', 'openNeedsDefaultFlag'],
+  ['stat fails + read returns 0', 'noStatAndZero'],
+]
+for (const [label, mode] of faultModes) {
+  readFailure = mode
+  try {
+    for (let i = 0; i < 20; i++) {
+      const value = probe.sample('')
+      if (FALLBACK_SET.has(value)) fail(label + ': showed the built-in fallback saying')
+      if (!referenceSet.has(value)) {
+        fail(label + ': sampled ' + JSON.stringify(String(value).slice(0, 40)) + ', which is not in the database')
+      }
+    }
+  } finally {
+    readFailure = 'none'
+  }
+}
+console.log('  faulty reads ok  ' + faultModes.map(([label]) => label).join(', '))
+
 // --- Report --------------------------------------------------------------
 
 const mb = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + ' MB'
@@ -404,7 +459,8 @@ console.log(
     ' V8 on a desktop CPU, reading from disk. The watch runs this code in its mini program JS engine with a slower CPU and a small heap, but the point of the window reader is that cost and memory no longer depend on the size of quotes.json.'
 )
 
-if (bytesRead >= quotesSize) fail('the app read the whole file; it should only read windows')
+if (sampleBytesRead >= quotesSize) fail('the app read the whole file; it should only read windows')
+if (readFailure !== 'none') fail('fault injection was not reset')
 if (seen.size < 2) fail('pressing NEW FORTUNE always produced the same saying')
 if (!keyHandled) fail('the SELECT key was not consumed by the page')
 

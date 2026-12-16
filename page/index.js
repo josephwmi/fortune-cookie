@@ -207,65 +207,162 @@ function pickDifferent(found, previous) {
   return pool[Math.floor(Math.random() * pool.length)]
 }
 
-// Reads a window of the file from a random offset and returns one of the sayings
-// inside it. `previous` is avoided so pressing the button changes the saying.
-function sampleQuote(previous) {
-  let fd = -1
+// Other roots some firmware versions use for the /assets directory. The
+// documented path is tried first; the rest are a safety net so a watch that
+// resolves paths differently still finds the database.
+const QUOTES_PATHS = [
+  QUOTES_PATH,
+  'assets://raw/quotes.json',
+  'assets/raw/quotes.json',
+  '/assets/raw/quotes.json',
+]
+
+const READ_ATTEMPTS = 8
+const SEQUENTIAL_CHUNKS = 4
+
+function isValidHandle(handle) {
+  if (typeof handle === 'number') return handle >= 0
+  return handle !== null && handle !== undefined && typeof handle === 'object'
+}
+
+function safeClose(handle) {
+  if (!isValidHandle(handle)) return
   try {
-    const stat = statAssetsSync({ path: QUOTES_PATH })
-    const size = stat && typeof stat.size === 'number' ? stat.size : 0
-    if (size <= 0) return fallbackQuote(previous)
+    closeSync(handle)
+  } catch (error) {}
+}
 
-    fd = openAssetsSync({ path: QUOTES_PATH, flag: O_RDONLY })
-    // The runtime returns a number on some OS versions and a file handle
-    // object on others (the simulator on OS 5 does); both are valid.
-    const validHandle = (typeof fd === 'number' && fd >= 0) || (fd !== null && typeof fd === 'object')
-    if (!validHandle) return fallbackQuote(previous)
+// Some firmware versions report 0 (or nothing) after a read that still filled
+// the buffer. Treat the buffer as valid whenever it holds sayings, not only
+// when the return value looks positive.
+function pickFromBuffer(bytes, bytesRead, length, previous) {
+  let used = length
+  if (typeof bytesRead === 'number' && bytesRead > 0) {
+    const read = Math.floor(bytesRead)
+    used = read < length ? read : length
+  }
+  if (used <= 0) return ''
+  const found = quotesInWindow(bytes, used)
+  if (found.length === 0) return ''
+  return pickDifferent(found, previous)
+}
 
+function readAtPosition(fd, buffer, bytes, position, length, previous) {
+  let bytesRead
+  try {
+    bytesRead = readSync({ fd, buffer, options: { position, length } })
+  } catch (error) {
+    return { threw: true, pick: '' }
+  }
+  return { threw: false, pick: pickFromBuffer(bytes, bytesRead, length, previous) }
+}
+
+function statQuoteSize(path) {
+  try {
+    const stat = statAssetsSync({ path })
+    if (!stat) return 0
+    const record = Array.isArray(stat) ? stat[0] : stat
+    if (!record) return 0
+    const size = typeof record.size === 'number' ? record.size : Number(record.size)
+    return isFinite(size) && size > 0 ? Math.floor(size) : 0
+  } catch (error) {
+    return 0
+  }
+}
+
+function openQuoteFile(path) {
+  let handle = null
+  try {
+    handle = openAssetsSync({ path, flag: O_RDONLY })
+  } catch (error) {}
+  if (isValidHandle(handle)) return handle
+  try {
+    // The flag is optional, and older firmware may reject an explicit flag.
+    handle = openAssetsSync({ path })
+  } catch (error) {
+    return null
+  }
+  return isValidHandle(handle) ? handle : null
+}
+
+// Reads a few windows from the start of the file with plain sequential reads,
+// without any seek or position. Used when stat fails or positioned reads are
+// not supported. This still samples the database, never the built-in fallback.
+function sequentialPick(path, previous) {
+  const fd = openQuoteFile(path)
+  if (!isValidHandle(fd)) return ''
+  let lastSeen = ''
+  try {
+    const buffer = new ArrayBuffer(WINDOW_SIZE)
+    const bytes = new Uint8Array(buffer)
+    for (let chunk = 0; chunk < SEQUENTIAL_CHUNKS; chunk++) {
+      let bytesRead
+      try {
+        bytesRead = readSync({ fd, buffer })
+      } catch (error) {
+        break
+      }
+      const pick = pickFromBuffer(bytes, bytesRead, WINDOW_SIZE, previous)
+      if (pick) {
+        if (pick !== previous) return pick
+        lastSeen = pick
+      }
+      if (typeof bytesRead === 'number' && bytesRead > 0 && bytesRead < WINDOW_SIZE) break
+    }
+  } finally {
+    safeClose(fd)
+  }
+  return lastSeen
+}
+
+function sampleFromPath(path, previous) {
+  const size = statQuoteSize(path)
+  // If the size cannot be read, do not give up on the file: open it and read
+  // sequential windows until sayings show up.
+  if (size <= 0) return sequentialPick(path, previous)
+
+  const fd = openQuoteFile(path)
+  if (!isValidHandle(fd)) return ''
+  try {
     const buffer = new ArrayBuffer(WINDOW_SIZE)
     const bytes = new Uint8Array(buffer)
 
     // A database no larger than one window is read whole: there is no random
     // offset to pick, and an offset inside a saying would only yield fragments.
     if (size <= WINDOW_SIZE) {
-      const bytesRead = readSync({ fd, buffer, options: { position: 0, length: size } })
-      closeSync(fd)
-      fd = -1
-      if (typeof bytesRead !== 'number' || bytesRead <= 0) return fallbackQuote(previous)
-      const found = quotesInWindow(bytes, bytesRead)
-      if (found.length === 0) return fallbackQuote(previous)
-      return pickDifferent(found, previous)
-    }
-    let lastSeen = ''
-
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
-      const bytesRead = readSync({ fd, buffer, options: { position, length: WINDOW_SIZE } })
-      if (typeof bytesRead !== 'number' || bytesRead <= 0) continue
-
-      const found = quotesInWindow(bytes, bytesRead)
-      if (found.length === 0) continue
-
-      const pick = pickDifferent(found, previous)
-      lastSeen = pick || lastSeen
-      if (pick && pick !== previous) {
-        closeSync(fd)
-        return pick
+      const result = readAtPosition(fd, buffer, bytes, 0, size, previous)
+      if (result.pick) return result.pick
+    } else {
+      let lastSeen = ''
+      for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+        const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
+        const result = readAtPosition(fd, buffer, bytes, position, WINDOW_SIZE, previous)
+        if (result.threw) break
+        if (!result.pick) continue
+        if (result.pick !== previous) return result.pick
+        lastSeen = result.pick
       }
+      if (lastSeen) return lastSeen
     }
-
-    closeSync(fd)
-    fd = -1
-    return lastSeen || fallbackQuote(previous)
-  } catch (error) {
-    if (fd >= 0) {
-      try {
-        closeSync(fd)
-      } catch (closeError) {}
-    }
-    console.log('fortune: cannot read ' + QUOTES_PATH + ' - ' + error)
-    return fallbackQuote(previous)
+  } finally {
+    // A close failure must never discard a saying that was already read.
+    safeClose(fd)
   }
+  return sequentialPick(path, previous)
+}
+
+// Reads a window of the file from a random offset and returns one of the sayings
+// inside it. `previous` is avoided so pressing the button changes the saying.
+function sampleQuote(previous) {
+  for (let i = 0; i < QUOTES_PATHS.length; i++) {
+    try {
+      const pick = sampleFromPath(QUOTES_PATHS[i], previous)
+      if (pick) return pick
+    } catch (error) {
+      console.log('fortune: cannot read ' + QUOTES_PATHS[i] + ' - ' + error)
+    }
+  }
+  return fallbackQuote(previous)
 }
 
 // Shown when the watch has no translation file for its language. getText then
