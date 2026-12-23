@@ -152,6 +152,12 @@ const instrumented =
   '\n;globalThis.__fortuneProbe = {' +
   '\n  current: () => currentQuote,' +
   '\n  loadError: () => lastLoadError,' +
+  '\n  quoteBox: () => quoteBox,' +
+  '\n  quoteProps: () => (quoteWidget ? quoteWidget.props : null),' +
+  '\n  sourceProps: () => (sourceWidget ? sourceWidget.props : null),' +
+  '\n  prepared: () => prepared,' +
+  '\n  show: (text, last) => { currentQuote = text; prepared = prepareQuote(currentQuote); page = last ? prepared.pages.length - 1 : 0; applyQuote(); },' +
+  '\n  textHeight: (text, size, width) => textHeight(text, size, width),' +
   '\n  page: () => page,' +
   '\n  pages: () => (prepared ? prepared.pages.length : 0),' +
   '\n  press: () => showQuote(),' +
@@ -243,6 +249,30 @@ for (const item of createdWidgets) {
       'widget ' + String(item.type) + ' is outside the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT +
       ' screen: x=' + x + ' y=' + y + ' w=' + w + ' h=' + h,
     )
+  }
+}
+
+// On a round screen, the whole quote box must stay inside the circle for its
+// vertical position, so no line can be clipped at the curved edge.
+const initialQuoteBox = probe.quoteBox()
+if (!initialQuoteBox) fail('the page did not record its quote box')
+if (!PROFILE_SQUARE) {
+  const centerX = PROFILE_WIDTH / 2
+  const centerY = PROFILE_HEIGHT / 2
+  const radius = Math.min(PROFILE_WIDTH, PROFILE_HEIGHT) / 2
+  const corners = [
+    [initialQuoteBox.x, initialQuoteBox.y],
+    [initialQuoteBox.x + initialQuoteBox.width, initialQuoteBox.y],
+    [initialQuoteBox.x, initialQuoteBox.y + initialQuoteBox.height],
+    [initialQuoteBox.x + initialQuoteBox.width, initialQuoteBox.y + initialQuoteBox.height],
+  ]
+  for (const [x, y] of corners) {
+    if (Math.hypot(x - centerX, y - centerY) > radius + 0.5) {
+      fail(
+        'quote box corner (' + x + ', ' + y + ') is outside the round screen circle: ' +
+        JSON.stringify(initialQuoteBox),
+      )
+    }
   }
 }
 
@@ -442,6 +472,38 @@ if (!referenceSet.has(recovered)) fail('the loader did not recover after the dia
 if (probe.loadError()) fail('the diagnostic was not cleared after a good load: ' + probe.loadError())
 console.log('  faulty reads ok  ' + faultModes.map(([label]) => label).join(', '))
 console.log('  diagnostics ok   ' + diagnostics.map(([label, , reason]) => label + ' -> ' + reason).join(', '))
+
+// --- Quote and attribution layout ---------------------------------------
+// The quote widget must shrink by the reserved source height so its text
+// cannot run into the attribution on the last page.
+
+const attributed = referenceQuotes.find((value) => {
+  const index = value.lastIndexOf(' -- ')
+  return index > 0 && value.slice(0, index).trim() && value.length - index - 4 < 40
+})
+if (!attributed) fail('no attributed saying found in the database')
+probe.show(attributed, true)
+const attributedPrepared = probe.prepared()
+const quoteProps = probe.quoteProps()
+const sourceProps = probe.sourceProps()
+if (!attributedPrepared || !attributedPrepared.attribution) {
+  fail('the attributed saying was not split into a quote and an attribution')
+}
+if (!quoteProps || !sourceProps) fail('the quote or source widget is missing')
+if (!sourceProps.text) fail('the attribution was not shown on the last page')
+const sourceHeight = probe.textHeight(sourceProps.text, sourceProps.text_size, sourceProps.w)
+const sourceTop = sourceProps.y + sourceProps.h - sourceHeight
+const quoteBottom = quoteProps.y + quoteProps.h
+if (quoteBottom > sourceTop + 0.5) {
+  fail(
+    'the quote widget overlaps the attribution: quote bottom ' + quoteBottom +
+    ', attribution top ' + sourceTop,
+  )
+}
+if (quoteProps.x !== initialQuoteBox.x || quoteProps.w !== initialQuoteBox.width) {
+  fail('the quote widget does not use the measured quote box width')
+}
+console.log('  attribution ok   quote and source boxes do not overlap')
 
 // --- Report --------------------------------------------------------------
 

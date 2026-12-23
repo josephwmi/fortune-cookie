@@ -552,7 +552,13 @@ function applyQuote() {
   const position = Math.min(page, prepared.pages.length - 1)
   const lastPage = position === prepared.pages.length - 1
 
+  // Reserve the attribution space on every page so the quote is centred in
+  // the area that prepareQuote measured, and the last page cannot overlap it.
   quoteWidget.setProperty(prop.MORE, {
+    x: quoteBox.x,
+    y: quoteBox.y,
+    w: quoteBox.width,
+    h: quoteBox.height - prepared.sourceHeight,
     text: prepared.pages[position],
     text_size: prepared.size,
   })
@@ -656,6 +662,23 @@ Page({
     // Leave room between the attribution's last line and the button, so a
     // two-line source cannot touch the button's edge.
     const quoteBottom = buttonY - Math.round(26 * scale)
+    // On a round screen, keep the whole quote box inside the circle for its
+    // vertical position. The point farthest from the screen centre sets the
+    // widest safe rectangle, and the text is measured and paginated with it.
+    let boxX = margin
+    let boxWidth = quoteWidth
+    if (round) {
+      const radius = width / 2
+      const centerY = height / 2
+      const farthest = Math.max(
+        Math.abs(quoteY - centerY),
+        Math.abs(quoteBottom - centerY)
+      )
+      const limit = radius - 2 * scale
+      const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+      boxWidth = Math.floor(half * 2)
+      boxX = Math.floor((width - boxWidth) / 2)
+    }
     const sourceSize = Math.round(16 * scale)
 
     try {
@@ -699,7 +722,8 @@ Page({
     })
 
     quoteBox = {
-      width: quoteWidth,
+      x: boxX,
+      width: boxWidth,
       height: quoteBottom - quoteY,
       baseSize: Math.round(34 * scale),
       // The text never shrinks past this size; a saying that still does not
@@ -715,9 +739,9 @@ Page({
     page = 0
 
     quoteWidget = createWidget(widget.TEXT, {
-      x: margin,
-      y: quoteY,
-      w: quoteWidth,
+      x: quoteBox.x,
+      y: quoteBox.y,
+      w: quoteBox.width,
       h: quoteBox.height,
       color: QUOTE_COLOR,
       text_size: prepared.size,
@@ -730,9 +754,9 @@ Page({
     // The attribution may wrap to two lines, so it gets the whole reserved
     // area (bottom-aligned) instead of a single line's height.
     sourceWidget = createWidget(widget.TEXT, {
-      x: margin,
+      x: quoteBox.x,
       y: quoteBottom - quoteBox.sourceMaxHeight,
-      w: quoteWidth,
+      w: quoteBox.width,
       h: quoteBox.sourceMaxHeight,
       color: SOURCE_COLOR,
       text_size: sourceSize,
