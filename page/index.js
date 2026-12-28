@@ -723,6 +723,7 @@ Page({
 
     quoteBox = {
       x: boxX,
+      y: quoteY,
       width: boxWidth,
       height: quoteBottom - quoteY,
       baseSize: Math.round(34 * scale),

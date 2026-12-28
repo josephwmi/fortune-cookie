@@ -256,6 +256,28 @@ for (const item of createdWidgets) {
 // vertical position, so no line can be clipped at the curved edge.
 const initialQuoteBox = probe.quoteBox()
 if (!initialQuoteBox) fail('the page did not record its quote box')
+const boxNumbers = [initialQuoteBox.x, initialQuoteBox.y, initialQuoteBox.width, initialQuoteBox.height]
+if (boxNumbers.some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
+  fail('the quote box has a missing or non-numeric field: ' + JSON.stringify(initialQuoteBox))
+}
+if (!(initialQuoteBox.y > 0)) fail('the quote box starts at the top of the screen: ' + JSON.stringify(initialQuoteBox))
+const quotePropsAtStart = probe.quoteProps()
+if (!quotePropsAtStart) fail('the quote widget was not created')
+if (quotePropsAtStart.y !== initialQuoteBox.y) {
+  fail(
+    'the quote widget y (' + quotePropsAtStart.y + ') does not match the quote box y (' +
+    initialQuoteBox.y + ')',
+  )
+}
+// Long text fills the box from its top, so the box must start below the title.
+const titleWidget = createdWidgets.find((item) => item.props.text === 'FORTUNE COOKIE')
+if (!titleWidget) fail('the title widget was not created')
+if (quotePropsAtStart.y < titleWidget.props.y + titleWidget.props.h) {
+  fail(
+    'the quote widget starts at y=' + quotePropsAtStart.y +
+    ', inside the title header that ends at ' + (titleWidget.props.y + titleWidget.props.h),
+  )
+}
 if (!PROFILE_SQUARE) {
   const centerX = PROFILE_WIDTH / 2
   const centerY = PROFILE_HEIGHT / 2
@@ -267,6 +289,9 @@ if (!PROFILE_SQUARE) {
     [initialQuoteBox.x + initialQuoteBox.width, initialQuoteBox.y + initialQuoteBox.height],
   ]
   for (const [x, y] of corners) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      fail('quote box corner is not numeric: ' + JSON.stringify(initialQuoteBox))
+    }
     if (Math.hypot(x - centerX, y - centerY) > radius + 0.5) {
       fail(
         'quote box corner (' + x + ', ' + y + ') is outside the round screen circle: ' +
