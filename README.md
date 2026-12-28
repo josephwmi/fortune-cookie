@@ -27,15 +27,15 @@ does not list).
 
 ## Download
 
-Install the current package from the [v1.2.16 release][release]:
+Install the current package from the [v1.2.17 release][release]:
 
-[**1139266-Fortune_Cookie-1.2.16-20261228101911.zab**][package] (6.7 MB)
+[**1139266-Fortune_Cookie-1.2.17-20261228103921.zab**][package] (6.7 MB)
 
 Download the `.zab`, copy it to your phone and open it with the Zepp app, or build
 the same package from source — see [Build](#build).
 
-[release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.2.16
-[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.16/1139266-Fortune_Cookie-1.2.16-20261228101911.zab
+[release]: https://github.com/josephwmi/fortune-cookie/releases/tag/v1.2.17
+[package]: https://github.com/josephwmi/fortune-cookie/releases/download/v1.2.17/1139266-Fortune_Cookie-1.2.17-20261228103921.zab
 
 ## Quote database
 
