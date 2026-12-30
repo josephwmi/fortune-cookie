@@ -65,6 +65,10 @@ jobs:
       - name: Run the loader benchmark
         run: node --expose-gc bench/load.mjs
 
+      # Also checks the long attributed layout on the smallest round screen.
+      - name: Run the small round benchmark
+        run: node scripts/check-small-round.mjs
+
       - name: Keep the package
         uses: actions/upload-artifact@v4
         with:

@@ -5,15 +5,16 @@
     "appName": "Fortune Cookie",
     "appType": "app",
     "version": {
-      "code": 20,
-      "name": "1.2.17"
+      "code": 21,
+      "name": "1.3.0"
     },
     "icon": "icon.png",
     "vender": "Fortune Cookie",
-    "description": "A random fortune from your quotes.json, with a button for another one."
+    "description": "A random fortune from your quotes.json, with moods, favorites and a daily saying."
   },
   "permissions": [
-    "data:os.device.info"
+    "data:os.device.info",
+    "device:os.local_storage"
   ],
   "runtime": {
     "apiVersion": {
@@ -27,7 +28,8 @@
       "module": {
         "page": {
           "pages": [
-            "page/index"
+            "page/index",
+            "page/menu"
           ]
         }
       },

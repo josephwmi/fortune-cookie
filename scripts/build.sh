@@ -25,6 +25,9 @@ else
   exit 1
 fi
 
+# Build the byte ranges for the mood menu from the current quotes.json.
+node "$ROOT/scripts/build-quote-index.mjs"
+
 "$ZEUS" build --png2vg false "$@"
 
 # Fail the build if the packaged icon is not a PNG, so a zeus update or a

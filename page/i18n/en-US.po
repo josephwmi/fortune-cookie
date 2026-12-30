@@ -6,3 +6,42 @@ msgstr "NEW FORTUNE"
 
 msgid "nextPage"
 msgstr "NEXT PAGE"
+
+msgid "chooseMood"
+msgstr "CHOOSE MOOD"
+
+msgid "saved"
+msgstr "SAVED"
+
+msgid "favoritesFull"
+msgstr "FAVORITES FULL"
+
+msgid "noFavorites"
+msgstr "No saved sayings yet. Pick Mix, then tap a saying to save it."
+
+msgid "options"
+msgstr "OPTIONS"
+
+msgid "modeMix"
+msgstr "Mix"
+
+msgid "modeWise"
+msgstr "Wise"
+
+msgid "modeFunny"
+msgstr "Funny"
+
+msgid "modeShort"
+msgstr "Short"
+
+msgid "modeFavorites"
+msgstr "Favorites"
+
+msgid "largeTextOn"
+msgstr "Large text: On"
+
+msgid "largeTextOff"
+msgstr "Large text: Off"
+
+msgid "back"
+msgstr "Back"

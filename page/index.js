@@ -1,9 +1,12 @@
-import { createWidget, widget, prop, align, text_style, getTextLayout, setStatusBarVisible } from '@zos/ui'
+import { createWidget, widget, prop, align, text_style, event, getTextLayout, setStatusBarVisible } from '@zos/ui'
 import { getDeviceInfo, SCREEN_SHAPE_SQUARE } from '@zos/device'
 import { onKey, offKey, KEY_SELECT, KEY_EVENT_CLICK } from '@zos/interaction'
 import { openAssetsSync, readSync, closeSync, statAssetsSync, O_RDONLY } from '@zos/fs'
 import { getText } from '@zos/i18n'
+import { push } from '@zos/router'
+import { localStorage } from '@zos/storage'
 import { Vibrator } from '@zos/sensor'
+import { QUOTE_INDEX } from './quote-index.js'
 
 // The quotes live in assets/raw/quotes.json and are read from the app's
 // read-only /assets file system root. Replace that file to change the data.
@@ -42,6 +45,25 @@ const FALLBACK_QUOTES = [
 const EMPTY_BYTES = new Uint8Array(0)
 const ATTRIBUTION_SEPARATOR = ' -- '
 
+const MODE_MIX = 'mix'
+const MODE_WISE = 'wise'
+const MODE_FUNNY = 'funny'
+const MODE_SHORT = 'short'
+const MODE_FAVORITES = 'favorites'
+const MODES = [MODE_MIX, MODE_WISE, MODE_FUNNY, MODE_SHORT, MODE_FAVORITES]
+const SHORT_MAX_CHARS = 90
+const MAX_FAVORITES = 50
+const STANDARD_BASE_SIZE = 34
+const STANDARD_MIN_SIZE = 28
+const LARGE_BASE_SIZE = 40
+const LARGE_MIN_SIZE = 34
+const KEY_MODE = 'fortune.mode'
+const KEY_LARGE = 'fortune.large'
+const KEY_FAVORITES = 'fortune.favorites'
+const KEY_DAY = 'fortune.day'
+const KEY_LAST = 'fortune.last'
+const KEY_LAST_MODE = 'fortune.lastMode'
+
 let currentQuote = ''
 let prepared = null
 let page = 0
@@ -51,9 +73,94 @@ let pageWidget = null
 let buttonWidget = null
 let buttonBox = null
 let quoteBox = null
+let titleWidget = null
 let keyCallback = null
 let vibrator = null
 let layoutWorks = true
+let mode = MODE_MIX
+let largeText = false
+let favorites = []
+let lastDay = ''
+let lastQuote = ''
+let lastMode = ''
+let notice = ''
+let screenScale = 1
+
+function storageGet(key, fallback) {
+  try {
+    const value = localStorage.getItem(key, fallback)
+    return value === undefined || value === null ? fallback : value
+  } catch (error) {
+    return fallback
+  }
+}
+
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch (error) {}
+}
+
+function loadSettings() {
+  const savedMode = storageGet(KEY_MODE, MODE_MIX)
+  mode = MODES.indexOf(savedMode) >= 0 ? savedMode : MODE_MIX
+  largeText = !!storageGet(KEY_LARGE, false)
+  const savedFavorites = storageGet(KEY_FAVORITES, [])
+  favorites = Array.isArray(savedFavorites)
+    ? savedFavorites.filter((item) => typeof item === 'string' && item).slice(0, MAX_FAVORITES)
+    : []
+  lastDay = String(storageGet(KEY_DAY, ''))
+  lastQuote = String(storageGet(KEY_LAST, ''))
+  lastMode = String(storageGet(KEY_LAST_MODE, ''))
+}
+
+function saveLast() {
+  lastQuote = currentQuote
+  lastMode = mode
+  storageSet(KEY_LAST, currentQuote)
+  storageSet(KEY_LAST_MODE, mode)
+}
+
+function isFavorite(text) {
+  return !!text && favorites.indexOf(text) >= 0
+}
+
+function todayString() {
+  const now = new Date()
+  const month = now.getMonth() + 1
+  const day = now.getDate()
+  return (
+    now.getFullYear() + '-' + (month < 10 ? '0' : '') + month + '-' + (day < 10 ? '0' : '') + day
+  )
+}
+
+function dateSeed(text) {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    hash = (hash * 31 + text.charCodeAt(i)) % 4294967296
+  }
+  return hash >>> 0
+}
+
+function seededRandom(seed) {
+  let state = seed >>> 0
+  return function () {
+    state = (state * 1664525 + 1013904223) % 4294967296
+    return state / 4294967296
+  }
+}
+
+function randomValue(rand) {
+  const value = typeof rand === 'function' ? rand() : Math.random()
+  if (!(value >= 0)) return 0
+  return value >= 1 ? 0.999999 : value
+}
+
+function applyTextSize() {
+  if (!quoteBox) return
+  quoteBox.baseSize = Math.round((largeText ? LARGE_BASE_SIZE : STANDARD_BASE_SIZE) * screenScale)
+  quoteBox.minSize = Math.round((largeText ? LARGE_MIN_SIZE : STANDARD_MIN_SIZE) * screenScale)
+}
 
 // Decoding one character at a time leaves the runtime holding a string node per
 // character, which costs tens of megabytes on a file this size. Collecting the
@@ -194,17 +301,76 @@ function quotesInWindow(bytes, length) {
   return found
 }
 
-function fallbackQuote(previous) {
+function fallbackQuote(previous, rand) {
   const others = FALLBACK_QUOTES.filter((quote) => quote !== previous)
   const pool = others.length > 0 ? others : FALLBACK_QUOTES
-  return pool[Math.floor(Math.random() * pool.length)]
+  return pool[Math.floor(randomValue(rand) * pool.length)]
 }
 
-function pickDifferent(found, previous) {
-  if (found.length === 0) return ''
-  const others = found.filter((quote) => quote !== previous)
-  const pool = others.length > 0 ? others : found
-  return pool[Math.floor(Math.random() * pool.length)]
+function acceptsQuote(text, modeName) {
+  if (modeName === MODE_SHORT) return text.length < SHORT_MAX_CHARS
+  return true
+}
+
+function pickDifferent(found, previous, modeName, rand) {
+  const acceptable = modeName ? found.filter((quote) => acceptsQuote(quote, modeName)) : found
+  if (acceptable.length === 0) return ''
+  const others = acceptable.filter((quote) => quote !== previous)
+  const pool = others.length > 0 ? others : acceptable
+  return pool[Math.floor(randomValue(rand) * pool.length)]
+}
+
+function pickFavorite(previous, rand) {
+  if (favorites.length === 0) return ''
+  const others = favorites.filter((quote) => quote !== previous)
+  const pool = others.length > 0 ? others : favorites
+  return pool[Math.floor(randomValue(rand) * pool.length)]
+}
+
+// Byte ranges for the mood groups, built from quotes.json at build time.
+function categoryRanges(modeName) {
+  if (modeName === MODE_WISE || modeName === MODE_FUNNY) {
+    const ranges = QUOTE_INDEX && QUOTE_INDEX[modeName]
+    if (Array.isArray(ranges) && ranges.length > 0) return ranges
+  }
+  return null
+}
+
+// Picks a window to read: the whole file when it is small, a random window in
+// the chosen category groups, or a random window over the whole database.
+function windowSpec(ranges, size, rand) {
+  if (!ranges) {
+    if (size <= WINDOW_SIZE) return { position: 0, length: size }
+    return {
+      position: Math.floor(randomValue(rand) * (size - WINDOW_SIZE)),
+      length: WINDOW_SIZE,
+    }
+  }
+  let total = 0
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i]
+    const start = Math.max(0, range[0])
+    const end = Math.min(size, range[1])
+    if (end > start) total += end - start
+  }
+  if (total <= 0) return null
+  let target = Math.floor(randomValue(rand) * total)
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i]
+    const start = Math.max(0, range[0])
+    const end = Math.min(size, range[1])
+    const span = end - start
+    if (span <= 0) continue
+    if (target < span) {
+      if (span <= WINDOW_SIZE) return { position: start, length: span }
+      return {
+        position: start + Math.floor(randomValue(rand) * (span - WINDOW_SIZE)),
+        length: WINDOW_SIZE,
+      }
+    }
+    target -= span
+  }
+  return null
 }
 
 const READ_ATTEMPTS = 8
@@ -235,7 +401,7 @@ function safeClose(handle) {
 // Some firmware versions report 0 (or nothing) after a read that still filled
 // the buffer. Treat the buffer as valid whenever it holds sayings, not only
 // when the return value looks positive.
-function pickFromBuffer(bytes, bytesRead, length, previous) {
+function pickFromBuffer(bytes, bytesRead, length, previous, modeName, rand) {
   let used = length
   if (typeof bytesRead === 'number' && bytesRead > 0) {
     const read = Math.floor(bytesRead)
@@ -244,17 +410,17 @@ function pickFromBuffer(bytes, bytesRead, length, previous) {
   if (used <= 0) return ''
   const found = quotesInWindow(bytes, used)
   if (found.length === 0) return ''
-  return pickDifferent(found, previous)
+  return pickDifferent(found, previous, modeName, rand)
 }
 
-function readAtPosition(fd, buffer, bytes, position, length, previous) {
+function readAtPosition(fd, buffer, bytes, position, length, previous, modeName, rand) {
   let bytesRead
   try {
     bytesRead = readSync({ fd, buffer, options: { position, length } })
   } catch (error) {
     return { threw: true, pick: '' }
   }
-  return { threw: false, pick: pickFromBuffer(bytes, bytesRead, length, previous) }
+  return { threw: false, pick: pickFromBuffer(bytes, bytesRead, length, previous, modeName, rand) }
 }
 
 function quoteFileSize() {
@@ -288,7 +454,7 @@ function openQuoteFile() {
 
 // Reads a few windows from the start of the file with plain sequential reads,
 // without any seek or position. Used when positioned reads are not supported.
-function sequentialPick(previous) {
+function sequentialPick(previous, modeName, rand) {
   const fd = openQuoteFile()
   if (!isValidHandle(fd)) {
     noteLoadError('open failed')
@@ -307,7 +473,7 @@ function sequentialPick(previous) {
         readError = true
         break
       }
-      const pick = pickFromBuffer(bytes, bytesRead, WINDOW_SIZE, previous)
+      const pick = pickFromBuffer(bytes, bytesRead, WINDOW_SIZE, previous, modeName, rand)
       if (pick) {
         if (pick !== previous) return pick
         lastSeen = pick
@@ -323,53 +489,62 @@ function sequentialPick(previous) {
 
 // Reads a window of the file from a random offset and returns one of the sayings
 // inside it. `previous` is avoided so pressing the button changes the saying.
-function sampleQuote(previous) {
+// A fixed `rand` gives the same saying for the same date (the daily saying).
+function sampleQuote(previous, modeName, rand) {
+  const samplingMode = MODES.indexOf(modeName) >= 0 ? modeName : mode
+  if (samplingMode === MODE_FAVORITES) {
+    lastLoadError = ''
+    return pickFavorite(previous, rand)
+  }
   try {
     const size = quoteFileSize()
-    if (size <= 0) return fallbackQuote(previous)
+    if (size <= 0) return fallbackQuote(previous, rand)
 
     const fd = openQuoteFile()
     if (!isValidHandle(fd)) {
       noteLoadError('open failed')
-      return fallbackQuote(previous)
+      return fallbackQuote(previous, rand)
     }
 
     try {
       const buffer = new ArrayBuffer(WINDOW_SIZE)
       const bytes = new Uint8Array(buffer)
-
-      // A database no larger than one window is read whole: there is no random
-      // offset to pick, and an offset inside a saying would only yield fragments.
-      if (size <= WINDOW_SIZE) {
-        const result = readAtPosition(fd, buffer, bytes, 0, size, previous)
-        if (!result.threw && result.pick) {
+      const ranges = categoryRanges(samplingMode)
+      let lastSeen = ''
+      for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+        const spec = windowSpec(ranges, size, rand)
+        if (!spec || spec.length <= 0) break
+        const result = readAtPosition(
+          fd,
+          buffer,
+          bytes,
+          spec.position,
+          spec.length,
+          previous,
+          samplingMode,
+          rand
+        )
+        if (result.threw) break
+        if (!result.pick) continue
+        if (result.pick !== previous) {
           lastLoadError = ''
           return result.pick
         }
-      } else {
-        let lastSeen = ''
-        for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
-          const position = Math.floor(Math.random() * (size - WINDOW_SIZE))
-          const result = readAtPosition(fd, buffer, bytes, position, WINDOW_SIZE, previous)
-          if (result.threw) break
-          if (!result.pick) continue
-          if (result.pick !== previous) {
-            lastLoadError = ''
-            return result.pick
-          }
-          lastSeen = result.pick
-        }
-        if (lastSeen) {
-          lastLoadError = ''
-          return lastSeen
-        }
+        lastSeen = result.pick
+      }
+      if (lastSeen) {
+        lastLoadError = ''
+        return lastSeen
       }
     } finally {
       // A close failure must never discard a saying that was already read.
       safeClose(fd)
     }
 
-    const pick = sequentialPick(previous)
+    // Sequential reads have no position, so category ranges cannot be used.
+    // Short sayings still filter by length; wise and funny fall back to Mix.
+    const fallbackMode = samplingMode === MODE_SHORT ? MODE_SHORT : MODE_MIX
+    const pick = sequentialPick(previous, fallbackMode, rand)
     if (pick) {
       lastLoadError = ''
       return pick
@@ -378,7 +553,36 @@ function sampleQuote(previous) {
   } catch (error) {
     noteLoadError('error: ' + error)
   }
-  return fallbackQuote(previous)
+  return fallbackQuote(previous, rand)
+}
+
+function dailyQuote(dateText, modeName) {
+  const rand = seededRandom(dateSeed('fortune:' + dateText))
+  return sampleQuote('', modeName, rand)
+}
+
+// First open of a day shows that day's saying; later opens show the last one.
+function startQuote() {
+  loadSettings()
+  const today = todayString()
+  if (lastDay !== today) {
+    currentQuote = dailyQuote(today, mode)
+    lastDay = today
+    storageSet(KEY_DAY, today)
+    saveLast()
+    return
+  }
+  if (lastQuote && lastMode === mode) {
+    if (mode === MODE_FAVORITES && !isFavorite(lastQuote)) {
+      currentQuote = pickFavorite('', Math.random)
+      saveLast()
+    } else {
+      currentQuote = lastQuote
+    }
+    return
+  }
+  currentQuote = sampleQuote('', mode, Math.random)
+  saveLast()
 }
 
 // Shown when the watch has no translation file for its language. getText then
@@ -387,6 +591,10 @@ const DEFAULT_TEXT = {
   title: 'FORTUNE COOKIE',
   newFortune: 'NEW FORTUNE',
   nextPage: 'NEXT PAGE',
+  chooseMood: 'CHOOSE MOOD',
+  saved: 'SAVED',
+  favoritesFull: 'FAVORITES FULL',
+  noFavorites: 'No saved sayings yet. Pick Mix, then tap a saying to save it.',
 }
 
 function t(key) {
@@ -515,6 +723,11 @@ function splitAttribution(text) {
 }
 
 function prepareQuote(quote) {
+  if (!quote) {
+    const message = t('noFavorites')
+    const size = fitQuote(message, quoteBox.width, quoteBox.height, quoteBox.baseSize, quoteBox.minSize)
+    return { attribution: '', pages: [message], sourceHeight: 0, size }
+  }
   const split = splitAttribution(quote)
   let main = split.text
   let attribution = ''
@@ -547,10 +760,48 @@ function buzz() {
   } catch (error) {}
 }
 
+function openMenu() {
+  notice = ''
+  try {
+    push({ url: 'page/menu' })
+  } catch (error) {}
+}
+
+// Tap the quote to save it, or to remove it again.
+function toggleFavorite() {
+  if (!currentQuote) return
+  notice = ''
+  const index = favorites.indexOf(currentQuote)
+  if (index >= 0) {
+    favorites.splice(index, 1)
+    storageSet(KEY_FAVORITES, favorites)
+    if (mode === MODE_FAVORITES) {
+      currentQuote = pickFavorite('', Math.random)
+      prepared = prepareQuote(currentQuote)
+      page = 0
+      saveLast()
+    }
+    applyQuote()
+    buzz()
+    return
+  }
+  if (favorites.length >= MAX_FAVORITES) {
+    notice = t('favoritesFull')
+    applyQuote()
+    buzz()
+    return
+  }
+  favorites.push(currentQuote)
+  storageSet(KEY_FAVORITES, favorites)
+  applyQuote()
+  buzz()
+}
+
 function applyQuote() {
   if (!prepared || !quoteWidget) return
   const position = Math.min(page, prepared.pages.length - 1)
   const lastPage = position === prepared.pages.length - 1
+  const empty = !currentQuote
 
   // Reserve the attribution space on every page so the quote is centred in
   // the area that prepareQuote measured, and the last page cannot overlap it.
@@ -566,9 +817,19 @@ function applyQuote() {
     sourceWidget.setProperty(prop.MORE, { text: lastPage ? prepared.attribution : '' })
   }
   if (pageWidget) {
-    pageWidget.setProperty(prop.MORE, {
-      text: prepared.pages.length > 1 ? position + 1 + ' / ' + prepared.pages.length : '',
-    })
+    let label = notice
+    if (!label && !empty && prepared.pages.length > 1) {
+      label =
+        (position > 0 ? '< ' : '') +
+        (position + 1) +
+        '/' +
+        prepared.pages.length +
+        (!lastPage ? ' >' : '')
+    }
+    if (currentQuote && isFavorite(currentQuote)) {
+      label = label ? t('saved') + ' ' + label : t('saved')
+    }
+    pageWidget.setProperty(prop.MORE, { text: label })
   }
   if (buttonWidget && buttonBox) {
     // A BUTTON update must repeat its geometry (x, y, w, h), or the runtime
@@ -580,7 +841,7 @@ function applyQuote() {
       h: buttonBox.h,
       radius: buttonBox.radius,
       text_size: buttonBox.textSize,
-      text: lastPage ? t('newFortune') : t('nextPage'),
+      text: empty ? t('chooseMood') : lastPage ? t('newFortune') : t('nextPage'),
     })
   }
 }
@@ -598,23 +859,29 @@ function handleKey(key, event) {
 // A saying that does not fit is split into pages; the button shows the next page
 // first and only draws a new saying from the last page.
 function showQuote() {
+  notice = ''
   if (!prepared) return
+  if (!currentQuote) {
+    openMenu()
+    return
+  }
   if (page < prepared.pages.length - 1) {
     page += 1
     applyQuote()
     buzz()
     return
   }
-  currentQuote = sampleQuote(currentQuote)
+  currentQuote = sampleQuote(currentQuote, mode, Math.random)
   prepared = prepareQuote(currentQuote)
   page = 0
+  saveLast()
   applyQuote()
   buzz()
 }
 
 Page({
   onInit() {
-    currentQuote = sampleQuote('')
+    startQuote()
   },
 
   build() {
@@ -622,6 +889,7 @@ Page({
     const width = info.width
     const height = info.height
     const scale = width / 480
+    screenScale = scale
     // Round screens clip a rectangle near the corners, so the title is centred
     // on the whole screen (instead of the space left of the page indicator) and
     // the button is narrower and higher, keeping its ends inside the circle.
@@ -695,7 +963,7 @@ Page({
       color: BACKGROUND_COLOR,
     })
 
-    createWidget(widget.TEXT, {
+    titleWidget = createWidget(widget.TEXT, {
       x: round ? 0 : margin,
       y: headerY,
       w: round ? width : quoteWidth - Math.round(96 * scale),
@@ -706,6 +974,9 @@ Page({
       align_v: align.CENTER_V,
       text: t('title'),
     })
+    if (titleWidget && typeof titleWidget.addEventListener === 'function') {
+      titleWidget.addEventListener(event.CLICK_DOWN, openMenu)
+    }
 
     // The top-right corner is outside the circle on round screens, so the page
     // counter moves to the bottom centre, in the gap left under the button.
@@ -726,16 +997,19 @@ Page({
       y: quoteY,
       width: boxWidth,
       height: quoteBottom - quoteY,
-      baseSize: Math.round(34 * scale),
+      baseSize: Math.round((largeText ? LARGE_BASE_SIZE : STANDARD_BASE_SIZE) * scale),
       // The text never shrinks past this size; a saying that still does not
       // fit is split into pages instead, so it stays readable on a small watch.
-      minSize: Math.round(28 * scale),
+      minSize: Math.round((largeText ? LARGE_MIN_SIZE : STANDARD_MIN_SIZE) * scale),
       sourceSize: sourceSize,
       sourceGap: Math.round(8 * scale),
       sourceMaxHeight: Math.round((quoteBottom - quoteY) * 0.4),
     }
 
-    if (!currentQuote) currentQuote = sampleQuote('')
+    if (!currentQuote && !(mode === MODE_FAVORITES && favorites.length === 0)) {
+      currentQuote = sampleQuote('', mode, Math.random)
+      saveLast()
+    }
     prepared = prepareQuote(currentQuote)
     page = 0
 
@@ -751,6 +1025,9 @@ Page({
       text_style: text_style.WRAP,
       text: '',
     })
+    if (quoteWidget && typeof quoteWidget.addEventListener === 'function') {
+      quoteWidget.addEventListener(event.CLICK_DOWN, toggleFavorite)
+    }
 
     // The attribution may wrap to two lines, so it gets the whole reserved
     // area (bottom-aligned) instead of a single line's height.
@@ -797,11 +1074,29 @@ Page({
     applyQuote()
   },
 
+  // Returning from the menu: apply a new mood or text size.
+  onShow() {
+    if (!quoteWidget) return
+    const previousMode = mode
+    const previousLarge = largeText
+    loadSettings()
+    if (mode !== previousMode || largeText !== previousLarge) {
+      if (largeText !== previousLarge) applyTextSize()
+      if (mode !== previousMode) currentQuote = sampleQuote('', mode, Math.random)
+      prepared = prepareQuote(currentQuote)
+      page = 0
+      notice = ''
+      saveLast()
+      applyQuote()
+    }
+  },
+
   onDestroy() {
     if (keyCallback) {
       offKey({ callback: keyCallback })
       keyCallback = null
     }
+    titleWidget = null
     quoteWidget = null
     sourceWidget = null
     pageWidget = null

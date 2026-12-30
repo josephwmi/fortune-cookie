@@ -22,6 +22,10 @@ const pagePath = path.join(root, 'page', 'index.js')
 const quotesPath = path.join(root, 'assets', 'raw', 'quotes.json')
 
 const SAMPLE_COUNT = 300
+const QUIET = process.argv.includes('--quiet')
+const say = (...args) => {
+  if (!QUIET) console.log(...args)
+}
 
 // The layout runs against the screen the watch reports. These defaults can be
 // overridden to run the same checks on a square screen or a smaller watch.
@@ -60,6 +64,46 @@ for (const value of Object.values(
 if (referenceQuotes.length === 0) fail('no quotes found in the reference file')
 const referenceSet = new Set(referenceQuotes)
 
+const WISE_CATEGORIES = [
+  'wisdom',
+  'platitudes',
+  'tao',
+  'fortunes',
+  'love',
+  'education',
+  'science',
+  'work',
+  'law',
+  'medicine',
+]
+const FUNNY_CATEGORIES = [
+  'humorists',
+  'kids',
+  'zippy',
+  'riddles',
+  'definitions',
+  'food',
+  'pets',
+  'sports',
+  'pratchett',
+  'knghtbrd',
+]
+function categorySet(names) {
+  const set = new Set()
+  if (!referenceJson || Array.isArray(referenceJson)) return set
+  for (const name of names) {
+    const list = referenceJson[name]
+    if (!Array.isArray(list)) continue
+    for (const item of list) {
+      const text = typeof item === 'string' ? item.trim() : item && item.text
+      if (typeof text === 'string' && text.trim()) set.add(text.trim())
+    }
+  }
+  return set
+}
+const wiseSet = categorySet(WISE_CATEGORIES)
+const funnySet = categorySet(FUNNY_CATEGORIES)
+
 // --- Zepp OS mocks -------------------------------------------------------
 
 let readCalls = 0
@@ -75,6 +119,11 @@ const createWidget = (type, props) => {
   const widget = {
     type,
     props: { ...props },
+    listeners: {},
+    addEventListener(name, callback) {
+      if (!this.listeners[name]) this.listeners[name] = []
+      this.listeners[name].push(callback)
+    },
     setProperty(name, value) {
       if (value && typeof value === 'object') Object.assign(this.props, value)
       else this.props[name] = value
@@ -83,6 +132,25 @@ const createWidget = (type, props) => {
   createdWidgets.push(widget)
   return widget
 }
+
+const storageData = new Map()
+const cloneValue = (value) => (value === undefined ? value : JSON.parse(JSON.stringify(value)))
+const localStorageMock = {
+  getItem(key, fallback) {
+    if (!storageData.has(key)) return cloneValue(fallback)
+    return cloneValue(storageData.get(key))
+  },
+  setItem(key, value) {
+    storageData.set(key, cloneValue(value))
+  },
+  removeItem(key) {
+    storageData.delete(key)
+  },
+  clear() {
+    storageData.clear()
+  },
+}
+const pushedPages = []
 
 let assetRoot = path.join(root, 'assets')
 let readFailure = 'none'
@@ -147,6 +215,17 @@ const source = fs.readFileSync(pagePath, 'utf8')
 const stripped = source.replace(/^import\b.*$/gm, '')
 if (stripped === source) console.warn('warning: no import lines were stripped; page source may have changed')
 
+const indexPath = path.join(root, 'page', 'quote-index.js')
+if (!fs.existsSync(indexPath)) fail('missing ' + indexPath + ' - run node scripts/build-quote-index.mjs')
+const indexMatch = fs.readFileSync(indexPath, 'utf8').match(/QUOTE_INDEX\s*=\s*(\{[\s\S]*\})/)
+if (!indexMatch) fail('page/quote-index.js does not hold QUOTE_INDEX')
+let quoteIndex
+ try {
+  quoteIndex = JSON.parse(indexMatch[1])
+} catch (error) {
+  fail('page/quote-index.js is not valid JSON: ' + error.message)
+}
+
 const instrumented =
   stripped +
   '\n;globalThis.__fortuneProbe = {' +
@@ -155,6 +234,8 @@ const instrumented =
   '\n  quoteBox: () => quoteBox,' +
   '\n  quoteProps: () => (quoteWidget ? quoteWidget.props : null),' +
   '\n  sourceProps: () => (sourceWidget ? sourceWidget.props : null),' +
+  '\n  pageProps: () => (pageWidget ? pageWidget.props : null),' +
+  '\n  buttonProps: () => (buttonWidget ? buttonWidget.props : null),' +
   '\n  prepared: () => prepared,' +
   '\n  show: (text, last) => { currentQuote = text; prepared = prepareQuote(currentQuote); page = last ? prepared.pages.length - 1 : 0; applyQuote(); },' +
   '\n  textHeight: (text, size, width) => textHeight(text, size, width),' +
@@ -162,6 +243,13 @@ const instrumented =
   '\n  pages: () => (prepared ? prepared.pages.length : 0),' +
   '\n  press: () => showQuote(),' +
   '\n  sample: (previous) => sampleQuote(previous || ""),' +
+  '\n  sampleMode: (modeName, previous) => sampleQuote(previous || "", modeName, Math.random),' +
+  '\n  dailyFor: (dateText, modeName) => dailyQuote(dateText, modeName || "mix"),' +
+  '\n  today: () => todayString(),' +
+  '\n  mode: () => mode,' +
+  '\n  large: () => largeText,' +
+  '\n  favorites: () => favorites.slice(),' +
+  '\n  toggleFavorite: () => toggleFavorite(),' +
   '\n  decode: (bytes) => decodeUtf8(bytes),' +
   '\n  window: (bytes, length) => quotesInWindow(bytes, length),' +
   '\n  handleKey: (key, event) => handleKey(key, event),' +
@@ -186,6 +274,7 @@ const sandbox = {
   prop: enumMock('prop'),
   align: enumMock('align'),
   text_style: enumMock('text_style'),
+  event: enumMock('event'),
   Page,
   getDeviceInfo,
   openAssetsSync,
@@ -197,6 +286,9 @@ const sandbox = {
   getTextLayout,
   getText: (key) => key,
   setStatusBarVisible: () => {},
+  push: (options) => { pushedPages.push(options) },
+  localStorage: localStorageMock,
+  QUOTE_INDEX: quoteIndex,
   Vibrator,
   KEY_SELECT: 13,
   KEY_EVENT_CLICK: 1,
@@ -445,7 +537,7 @@ for (let n = 0; n < 40; n++) {
 }
 smallDatabase('windows starting inside a saying', JSON.stringify(repeated, null, 2) + '\n')
 
-console.log('  small databases  ' + smallResults.join(', '))
+say('  small databases  ' + smallResults.join(', '))
 
 // --- Faulty firmware reads -----------------------------------------------
 // Some watch firmware versions differ in small ways: readSync may report 0
@@ -495,8 +587,8 @@ for (const [label, mode, expected] of diagnostics) {
 const recovered = probe.sample('')
 if (!referenceSet.has(recovered)) fail('the loader did not recover after the diagnostic checks')
 if (probe.loadError()) fail('the diagnostic was not cleared after a good load: ' + probe.loadError())
-console.log('  faulty reads ok  ' + faultModes.map(([label]) => label).join(', '))
-console.log('  diagnostics ok   ' + diagnostics.map(([label, , reason]) => label + ' -> ' + reason).join(', '))
+say('  faulty reads ok  ' + faultModes.map(([label]) => label).join(', '))
+say('  diagnostics ok   ' + diagnostics.map(([label, , reason]) => label + ' -> ' + reason).join(', '))
 
 // --- Quote and attribution layout ---------------------------------------
 // The quote widget must shrink by the reserved source height so its text
@@ -528,43 +620,244 @@ if (quoteBottom > sourceTop + 0.5) {
 if (quoteProps.x !== initialQuoteBox.x || quoteProps.w !== initialQuoteBox.width) {
   fail('the quote widget does not use the measured quote box width')
 }
-console.log('  attribution ok   quote and source boxes do not overlap')
+say('  attribution ok   quote and source boxes do not overlap')
+
+// --- Mood groups ---------------------------------------------------------
+
+if (wiseSet.size === 0 || funnySet.size === 0) {
+  fail('the quote database has no wise or funny categories')
+}
+const shortPredicate = (value) => value.length < 90
+const modeChecks = [
+  ['wise', (value) => wiseSet.has(value)],
+  ['funny', (value) => funnySet.has(value)],
+  ['short', shortPredicate],
+]
+for (const [modeName, allowed] of modeChecks) {
+  let distinct = new Set()
+  for (let i = 0; i < 40; i++) {
+    const value = probe.sampleMode(modeName, '')
+    if (typeof value !== 'string' || !value) fail(modeName + ' mode returned no saying')
+    if (!referenceSet.has(value)) fail(modeName + ' mode returned a saying not in the file: ' + JSON.stringify(value.slice(0, 50)))
+    if (!allowed(value)) fail(modeName + ' mode returned a saying outside its group: ' + JSON.stringify(value.slice(0, 70)))
+    distinct.add(value)
+  }
+  if (distinct.size < 2) fail(modeName + ' mode always returned the same saying')
+}
+say('  mood groups ok   wise, funny and short return sayings from their group')
+
+// --- Daily saying and remembering the last saying -----------------------
+
+const today = probe.today()
+const dailyOne = probe.dailyFor('2026-12-30', 'mix')
+const dailyTwo = probe.dailyFor('2026-12-30', 'mix')
+if (!referenceSet.has(dailyOne)) fail('daily saying is not in the file: ' + JSON.stringify(dailyOne))
+if (dailyOne !== dailyTwo) fail('daily saying changed for the same date')
+const dailyOther = probe.dailyFor('2026-12-31', 'mix')
+if (dailyOther === dailyOne) fail('daily saying did not change for another date')
+const dailyWise = probe.dailyFor('2026-12-30', 'wise')
+if (!wiseSet.has(dailyWise)) fail('daily saying in Wise mode is outside the Wise group')
+say('  daily saying ok  same date gives the same saying, another date changes it')
+
+probe.press()
+const rememberedQuote = probe.current()
+if (storageData.get('fortune.last') !== rememberedQuote) {
+  fail('the last saying was not saved to local storage')
+}
+if (storageData.get('fortune.lastMode') !== probe.mode()) {
+  fail('the last saying did not save its mood')
+}
+pageConfig.onInit()
+if (probe.current() !== rememberedQuote) fail('onInit did not restore the last saying')
+
+storageData.set('fortune.day', '2000-01-01')
+pageConfig.onInit()
+const expectedDaily = probe.dailyFor(today, probe.mode())
+if (probe.current() !== expectedDaily) fail('first open of a new day did not show the daily saying')
+if (storageData.get('fortune.day') !== today) fail('the daily saying did not save today as its date')
+say('  remember ok      last saying and first open of a new day work')
+
+// --- Favorites -----------------------------------------------------------
+
+const favoriteQuote = referenceQuotes[0]
+probe.show(favoriteQuote, true)
+probe.toggleFavorite()
+if (probe.favorites().length !== 1 || probe.favorites()[0] !== favoriteQuote) {
+  fail('tapping the quote did not save it as a favorite')
+}
+const storedFavorites = storageData.get('fortune.favorites')
+if (!Array.isArray(storedFavorites) || storedFavorites[0] !== favoriteQuote) {
+  fail('the favorite was not saved to local storage')
+}
+if (String(probe.pageProps().text).indexOf('SAVED') < 0) {
+  fail('the SAVED label was not shown for a favorite')
+}
+storageData.set('fortune.mode', 'favorites')
+pageConfig.onShow()
+if (probe.mode() !== 'favorites') fail('Favorites mode was not applied')
+if (probe.current() !== favoriteQuote) fail('Favorites mode did not show the saved saying')
+probe.toggleFavorite()
+if (probe.favorites().length !== 0) fail('tapping the quote again did not remove the favorite')
+if (probe.current() !== '') fail('Favorites mode did not show the empty state after the last favorite was removed')
+if (String(probe.buttonProps().text) !== 'CHOOSE MOOD') {
+  fail('the empty Favorites screen did not offer CHOOSE MOOD, got ' + JSON.stringify(probe.buttonProps().text))
+}
+storageData.set('fortune.mode', 'mix')
+pageConfig.onShow()
+if (probe.mode() !== 'mix' || !probe.current()) fail('Mix mode did not return after Favorites')
+
+const favoriteFill = referenceQuotes.slice(0, 51)
+for (let i = 0; i < 50; i++) {
+  probe.show(favoriteFill[i], true)
+  probe.toggleFavorite()
+}
+if (probe.favorites().length !== 50) fail('favorites did not stop at 50 sayings')
+probe.show(favoriteFill[50], true)
+probe.toggleFavorite()
+if (probe.favorites().length !== 50) fail('a 51st favorite was saved')
+if (probe.pageProps().text !== 'FAVORITES FULL') {
+  fail('the full favorites notice was not shown, got ' + JSON.stringify(probe.pageProps().text))
+}
+storageData.set('fortune.favorites', [])
+storageData.set('fortune.mode', 'favorites')
+pageConfig.onShow()
+storageData.set('fortune.mode', 'mix')
+pageConfig.onShow()
+if (probe.mode() !== 'mix') fail('could not return to Mix mode after the favorites check')
+say('  favorites ok     tap to save, tap to remove, Favorites view, 50 limit')
+
+// --- Large text ----------------------------------------------------------
+
+const baseBefore = probe.quoteBox().baseSize
+const minBefore = probe.quoteBox().minSize
+storageData.set('fortune.large', true)
+pageConfig.onShow()
+if (!probe.large()) fail('Large text did not switch on')
+if (!(probe.quoteBox().baseSize > baseBefore)) fail('Large text did not increase the base text size')
+if (!(probe.quoteBox().minSize > minBefore)) fail('Large text did not increase the minimum text size')
+const largeProps = probe.quoteProps()
+if (largeProps.text_size < probe.quoteBox().minSize || largeProps.text_size > probe.quoteBox().baseSize) {
+  fail('the quote text size is outside the Large text range: ' + largeProps.text_size)
+}
+storageData.set('fortune.large', false)
+pageConfig.onShow()
+if (probe.large()) fail('Large text did not switch off')
+if (probe.quoteBox().baseSize !== baseBefore) fail('the base text size did not return after Large text was turned off')
+say('  large text ok    size increases and returns; quote stays in range')
+
+// --- Page hint -----------------------------------------------------------
+
+let longQuote = ''
+const longestFirst = referenceQuotes.slice().sort((a, b) => b.length - a.length).slice(0, 40)
+for (const candidate of longestFirst) {
+  probe.show(candidate, false)
+  const candidatePrepared = probe.prepared()
+  if (candidatePrepared && candidatePrepared.pages.length >= 2) {
+    longQuote = candidate
+    break
+  }
+}
+if (!longQuote) fail('no saying was split into pages on the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' screen')
+const firstPageLabel = String(probe.pageProps().text)
+if (!firstPageLabel.endsWith('>')) {
+  fail('the first page has no next-page arrow, label: ' + JSON.stringify(firstPageLabel))
+}
+probe.show(longQuote, true)
+const lastPageLabel = String(probe.pageProps().text)
+if (lastPageLabel.indexOf('>') >= 0) {
+  fail('the last page still shows a next-page arrow, label: ' + JSON.stringify(lastPageLabel))
+}
+say('  page hint ok     next-page arrow shows only when another page follows')
+
+// --- Long saying with an attribution on this screen ---------------------
+
+const longAttributed = referenceQuotes
+  .filter((value) => {
+    const cut = value.lastIndexOf(' -- ')
+    return cut > 0 && value.slice(0, cut).trim() && value.length - cut - 4 <= 45
+  })
+  .sort((a, b) => b.length - a.length)[0]
+if (!longAttributed) fail('no long attributed saying found in the database')
+probe.show(longAttributed, true)
+const longAttributedPrepared = probe.prepared()
+if (!longAttributedPrepared || !longAttributedPrepared.attribution) {
+  fail('the long attributed saying was not split into a quote and an attribution')
+}
+if (longAttributedPrepared.pages.length < 2) {
+  fail('the longest attributed saying did not split into pages on the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' screen')
+}
+const longQuoteProps = probe.quoteProps()
+const longSourceProps = probe.sourceProps()
+const longButtonProps = probe.buttonProps()
+if (!longQuoteProps || !longSourceProps || !longButtonProps) fail('a long attributed widget is missing')
+if (!longSourceProps.text) fail('the long saying attribution was not shown on the last page')
+const longSourceHeight = probe.textHeight(longSourceProps.text, longSourceProps.text_size, longSourceProps.w)
+const longSourceTop = longSourceProps.y + longSourceProps.h - longSourceHeight
+if (longQuoteProps.y + longQuoteProps.h > longSourceTop + 0.5) {
+  fail(
+    'the long quote overlaps its attribution: quote bottom ' + (longQuoteProps.y + longQuoteProps.h) +
+    ', attribution top ' + longSourceTop
+  )
+}
+if (longSourceProps.y + longSourceProps.h > longButtonProps.y + 0.5) {
+  fail('the attribution box runs into the button on the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' screen')
+}
+if (!PROFILE_SQUARE) {
+  const centerX = PROFILE_WIDTH / 2
+  const centerY = PROFILE_HEIGHT / 2
+  const radius = Math.min(PROFILE_WIDTH, PROFILE_HEIGHT) / 2
+  for (const [x, y] of [
+    [longSourceProps.x, longSourceProps.y],
+    [longSourceProps.x + longSourceProps.w, longSourceProps.y],
+    [longSourceProps.x, longSourceProps.y + longSourceProps.h],
+    [longSourceProps.x + longSourceProps.w, longSourceProps.y + longSourceProps.h],
+  ]) {
+    if (Math.hypot(x - centerX, y - centerY) > radius + 0.5) {
+      fail('the long saying attribution box is outside the round screen circle')
+    }
+  }
+}
+probe.press()
+say(
+  '  long attribution ok  ' + longAttributedPrepared.pages.length +
+  ' pages, split attribution, inside ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' bounds'
+)
 
 // --- Report --------------------------------------------------------------
 
 const mb = (bytes) => (bytes / (1024 * 1024)).toFixed(2) + ' MB'
 const trim = (text, max) => (text.length > max ? text.slice(0, max - 1) + '...' : text)
 
-console.log('Fortune Cookie - page/index.js runtime benchmark')
-console.log('  page source     ' + pagePath)
-console.log('  screen          ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' ' + (PROFILE_SQUARE ? 'square' : 'round'))
-console.log('  quotes file     ' + quotesPath + ' (' + quotesSize + ' bytes)')
-console.log('  sayings in file ' + referenceQuotes.length + ' (reference JSON parse)')
-console.log('  read calls      ' + readCalls + ' (' + positionReads + ' with an explicit position)')
-console.log('  bytes read      ' + bytesRead + ' (never the whole file: ' + quotesSize + ')')
-console.log('  per reading     ' + (readCalls / (SAMPLE_COUNT + 1)).toFixed(2) + ' x 2 KB windows')
-console.log('  first saying    ' + trim(beforePress, 90))
-console.log('  after button    ' + trim(probe.current(), 90))
-console.log('  evaluate page   ' + initMs.toFixed(2) + ' ms for onInit')
-console.log('  sample average  ' + sampleMs.toFixed(2) + ' ms per saying (Node, ' + SAMPLE_COUNT + ' samples)')
-console.log('  build           ' + buildMs.toFixed(1) + ' ms (create widgets)')
+say('Fortune Cookie - page/index.js runtime benchmark')
+say('  page source     ' + pagePath)
+say('  screen          ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' ' + (PROFILE_SQUARE ? 'square' : 'round'))
+say('  quotes file     ' + quotesPath + ' (' + quotesSize + ' bytes)')
+say('  sayings in file ' + referenceQuotes.length + ' (reference JSON parse)')
+say('  read calls      ' + readCalls + ' (' + positionReads + ' with an explicit position)')
+say('  bytes read      ' + bytesRead + ' (never the whole file: ' + quotesSize + ')')
+say('  per reading     ' + (readCalls / (SAMPLE_COUNT + 1)).toFixed(2) + ' x 2 KB windows')
+say('  first saying    ' + trim(beforePress, 90))
+say('  after button    ' + trim(probe.current(), 90))
+say('  evaluate page   ' + initMs.toFixed(2) + ' ms for onInit')
+say('  sample average  ' + sampleMs.toFixed(2) + ' ms per saying (Node, ' + SAMPLE_COUNT + ' samples)')
+say('  build           ' + buildMs.toFixed(1) + ' ms (create widgets)')
 if (typeof global.gc === 'function') {
-  console.log('  sample live pk  ' + mb(samplePeak - sampleStartHeap) + ' over baseline (GC-sampled over ' + SAMPLE_COUNT + ' reads)')
+  say('  sample live pk  ' + mb(samplePeak - sampleStartHeap) + ' over baseline (GC-sampled over ' + SAMPLE_COUNT + ' reads)')
 } else {
-  console.log('  sample live pk  n/a (run with --expose-gc to sample live memory)')
+  say('  sample live pk  n/a (run with --expose-gc to sample live memory)')
 }
-console.log('  rss before      ' + mb(rssBefore))
-console.log('  rss after init  ' + mb(rssAfterInit))
-console.log('  heap before     ' + mb(heapBeforeInit))
-console.log('  heap peak       ' + mb(peakHeap) + ' (sampled per window read)')
-console.log('  heap after init ' + mb(heapAfterInit) + ' (delta ' + mb(heapAfterInit - heapBeforeInit) + ')')
-console.log('  rss after build ' + mb(rssAfterBuild))
-console.log('  rss delta       ' + mb(rssAfterBuild - rssBefore))
-console.log('  button press    ' + (changed ? 'changed the saying' : 'DID NOT change'))
-console.log('  ' + presses + ' presses     ' + seen.size + ' distinct sayings')
-console.log('  select key      ' + (keyHandled && keyChanged ? 'changed the saying' : 'DID NOT change'))
-console.log('')
-console.log(
+say('  rss before      ' + mb(rssBefore))
+say('  rss after init  ' + mb(rssAfterInit))
+say('  heap before     ' + mb(heapBeforeInit))
+say('  heap peak       ' + mb(peakHeap) + ' (sampled per window read)')
+say('  heap after init ' + mb(heapAfterInit) + ' (delta ' + mb(heapAfterInit - heapBeforeInit) + ')')
+say('  rss after build ' + mb(rssAfterBuild))
+say('  rss delta       ' + mb(rssAfterBuild - rssBefore))
+say('  button press    ' + (changed ? 'changed the saying' : 'DID NOT change'))
+say('  ' + presses + ' presses     ' + seen.size + ' distinct sayings')
+say('  select key      ' + (keyHandled && keyChanged ? 'changed the saying' : 'DID NOT change'))
+say('')
+say(
   'Note: Node ' +
     process.version +
     ' V8 on a desktop CPU, reading from disk. The watch runs this code in its mini program JS engine with a slower CPU and a small heap, but the point of the window reader is that cost and memory no longer depend on the size of quotes.json.'
