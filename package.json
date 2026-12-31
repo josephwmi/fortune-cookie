@@ -1,12 +1,12 @@
 {
   "name": "fortune-cookie",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "A Zepp OS Fortune Cookie mini program",
   "license": "MIT",
   "scripts": {
     "build": "scripts/build.sh",
-    "check": "node scripts/build-quote-index.mjs && node scripts/check-quotes.mjs && node scripts/check-version.mjs && node --expose-gc bench/load.mjs && node scripts/check-small-round.mjs",
+    "check": "node scripts/build-quote-index.mjs && node scripts/check-quotes.mjs && node scripts/check-i18n.mjs && node scripts/check-version.mjs && node --expose-gc bench/load.mjs && node scripts/check-small-round.mjs && node bench/pages.mjs",
     "release": "scripts/publish-release.sh"
   },
   "devDependencies": {

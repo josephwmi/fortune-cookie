@@ -65,6 +65,7 @@ if (referenceQuotes.length === 0) fail('no quotes found in the reference file')
 const referenceSet = new Set(referenceQuotes)
 
 const WISE_CATEGORIES = [
+  'modernWise',
   'wisdom',
   'platitudes',
   'tao',
@@ -77,6 +78,7 @@ const WISE_CATEGORIES = [
   'medicine',
 ]
 const FUNNY_CATEGORIES = [
+  'modernFunny',
   'humorists',
   'kids',
   'zippy',
@@ -103,6 +105,9 @@ function categorySet(names) {
 }
 const wiseSet = categorySet(WISE_CATEGORIES)
 const funnySet = categorySet(FUNNY_CATEGORIES)
+const zhWiseSet = categorySet(['zhWise'])
+const zhFunnySet = categorySet(['zhFunny'])
+const zhSet = new Set([...zhWiseSet, ...zhFunnySet])
 
 // --- Zepp OS mocks -------------------------------------------------------
 
@@ -212,8 +217,13 @@ const Page = (config) => {
 // --- Evaluate the real page source --------------------------------------
 
 const source = fs.readFileSync(pagePath, 'utf8')
-const stripped = source.replace(/^import\b.*$/gm, '')
+const stripped = source.replace(/^import[\s\S]*?from\s+['"][^'"]+['"]\s*$/gm, '')
 if (stripped === source) console.warn('warning: no import lines were stripped; page source may have changed')
+const enginePath = path.join(root, 'page', 'quote-engine.js')
+const engineSource = fs.readFileSync(enginePath, 'utf8')
+const engineStripped = engineSource
+  .replace(/^import[\s\S]*?from\s+['"][^'"]+['"]\s*$/gm, '')
+  .replace(/^export\s+/gm, '')
 
 const indexPath = path.join(root, 'page', 'quote-index.js')
 if (!fs.existsSync(indexPath)) fail('missing ' + indexPath + ' - run node scripts/build-quote-index.mjs')
@@ -230,7 +240,7 @@ const instrumented =
   stripped +
   '\n;globalThis.__fortuneProbe = {' +
   '\n  current: () => currentQuote,' +
-  '\n  loadError: () => lastLoadError,' +
+  '\n  loadError: () => quoteEngine.getLoadError(),' +
   '\n  quoteBox: () => quoteBox,' +
   '\n  quoteProps: () => (quoteWidget ? quoteWidget.props : null),' +
   '\n  sourceProps: () => (sourceWidget ? sourceWidget.props : null),' +
@@ -253,6 +263,9 @@ const instrumented =
   '\n  decode: (bytes) => decodeUtf8(bytes),' +
   '\n  window: (bytes, length) => quotesInWindow(bytes, length),' +
   '\n  handleKey: (key, event) => handleKey(key, event),' +
+  '\n  previous: () => goPrevious(),' +
+  '\n  history: () => history.slice(),' +
+  '\n  setLanguage: (lang) => setMockLanguage(lang),' +
   '\n};'
 
 // The runtime measures text itself; the bench estimates the height the same way
@@ -267,8 +280,12 @@ class Vibrator {
   start() {}
 }
 
+let mockLanguage = 'en'
+const setMockLanguage = (lang) => { mockLanguage = lang === 'zh' ? 'zh' : 'en' }
+
 const sandbox = {
   console,
+  setMockLanguage,
   createWidget,
   widget: enumMock('widget'),
   prop: enumMock('prop'),
@@ -284,7 +301,7 @@ const sandbox = {
   onKey,
   offKey,
   getTextLayout,
-  getText: (key) => key,
+  getText: (key) => (key === 'language' && mockLanguage === 'zh' ? 'zh' : key),
   setStatusBarVisible: () => {},
   push: (options) => { pushedPages.push(options) },
   localStorage: localStorageMock,
@@ -299,7 +316,8 @@ const sandbox = {
 
 const rssBefore = process.memoryUsage().rss
 try {
-  vm.runInContext(instrumented, vm.createContext(sandbox), { filename: pagePath, timeout: 60000 })
+  const combined = engineStripped + '\n' + instrumented
+  vm.runInContext(combined, vm.createContext(sandbox), { filename: pagePath, timeout: 60000 })
 } catch (error) {
   fail('cannot evaluate page/index.js - ' + (error && error.message ? error.message : error))
 }
@@ -822,6 +840,57 @@ say(
   '  long attribution ok  ' + longAttributedPrepared.pages.length +
   ' pages, split attribution, inside ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' bounds'
 )
+
+// --- Previous saying and recent-repeat guard ------------------------------
+
+const previousBase = probe.current()
+if (!pressForNewSaying()) fail('could not sample a saying before the Previous check')
+const previousNew = probe.current()
+if (previousNew === previousBase) fail('the new saying repeated the current saying')
+probe.previous()
+if (probe.current() !== previousBase) {
+  fail('Previous did not restore the saying shown before, got ' + JSON.stringify(probe.current().slice(0, 40)))
+}
+say('  previous ok      Previous restores the saying shown before')
+
+// A short run must not repeat any of the last 16 sayings in one mood.
+const recentRun = []
+const recentSeen = new Set()
+for (let i = 0; i < 24; i++) {
+  if (!pressForNewSaying()) fail('could not sample a saying during the repeat check')
+  const value = probe.current()
+  if (recentRun.indexOf(value) >= 0) fail('a saying repeated within the recent-repeat window: ' + value.slice(0, 50))
+  recentRun.push(value)
+  recentSeen.add(value)
+}
+if (recentSeen.size < 20) fail('recent sayings repeated too often: ' + recentSeen.size + ' distinct in 24')
+say('  repeat guard ok  no recent saying repeated in 24 presses')
+
+// --- Chinese language group ----------------------------------------------
+
+if (zhSet.size === 0 || zhWiseSet.size === 0 || zhFunnySet.size === 0) {
+  fail('the quote database has no translated Chinese sayings')
+}
+probe.setLanguage('zh')
+try {
+  for (const [modeName, allowed] of [
+    ['mix', (value) => zhSet.has(value)],
+    ['wise', (value) => zhWiseSet.has(value)],
+    ['funny', (value) => zhFunnySet.has(value)],
+  ]) {
+    for (let i = 0; i < 12; i++) {
+      const value = probe.sampleMode(modeName, '')
+      if (!value || !allowed(value)) {
+        fail('Chinese ' + modeName + ' mode returned a saying outside its group: ' + JSON.stringify(String(value).slice(0, 50)))
+      }
+    }
+  }
+  const dailyZh = probe.dailyFor('2026-12-30', 'wise')
+  if (!zhWiseSet.has(dailyZh)) fail('Chinese daily saying in Wise mode is outside the Wise group')
+} finally {
+  probe.setLanguage('en')
+}
+say('  Chinese pack ok  mix, wise and funny return translated sayings')
 
 // --- Report --------------------------------------------------------------
 

@@ -18,6 +18,7 @@ const quotesPath = path.join(root, 'assets', 'raw', 'quotes.json')
 const indexPath = path.join(root, 'page', 'quote-index.js')
 
 const WISE_CATEGORIES = [
+  'modernWise',
   'wisdom',
   'platitudes',
   'tao',
@@ -30,6 +31,7 @@ const WISE_CATEGORIES = [
   'medicine',
 ]
 const FUNNY_CATEGORIES = [
+  'modernFunny',
   'humorists',
   'kids',
   'zippy',
@@ -41,6 +43,9 @@ const FUNNY_CATEGORIES = [
   'pratchett',
   'knghtbrd',
 ]
+const ZH_WISE_CATEGORIES = ['zhWise']
+const ZH_FUNNY_CATEGORIES = ['zhFunny']
+const ZH_CATEGORIES = ZH_WISE_CATEGORIES.concat(ZH_FUNNY_CATEGORIES)
 
 function fail(message) {
   console.error('quote index FAILED: ' + message)
@@ -147,20 +152,23 @@ function categoryRanges() {
   return ranges
 }
 
-function groupRanges(categories, ranges) {
+function groupRanges(categories, ranges, fallbackToWhole) {
   const chosen = ranges
     .filter((range) => categories.indexOf(range.name) >= 0 && range.end > range.start)
     .map((range) => [range.start, range.end])
     .sort((a, b) => a[0] - b[0])
-  if (chosen.length === 0) return [[0, size]]
+  if (chosen.length === 0 && fallbackToWhole) return [[0, size]]
   return chosen
 }
 
 const found = categoryRanges()
 const index = {
   size,
-  wise: groupRanges(WISE_CATEGORIES, found),
-  funny: groupRanges(FUNNY_CATEGORIES, found),
+  wise: groupRanges(WISE_CATEGORIES, found, true),
+  funny: groupRanges(FUNNY_CATEGORIES, found, true),
+  zh: groupRanges(ZH_CATEGORIES, found, false),
+  zhwise: groupRanges(ZH_WISE_CATEGORIES, found, false),
+  zhfunny: groupRanges(ZH_FUNNY_CATEGORIES, found, false),
 }
 
 const out =
@@ -177,6 +185,8 @@ console.log(
     index.wise.length +
     ' range(s), funny ' +
     index.funny.length +
+    ' range(s), zh ' +
+    index.zh.length +
     ' range(s), ' +
     size +
     ' bytes'

@@ -1,0 +1,80 @@
+msgid "title"
+msgstr "幸运饼干"
+
+msgid "newFortune"
+msgstr "新签语"
+
+msgid "nextPage"
+msgstr "下一页"
+
+msgid "chooseMood"
+msgstr "选心情"
+
+msgid "saved"
+msgstr "已收藏"
+
+msgid "favoritesFull"
+msgstr "收藏已满"
+
+msgid "noFavorites"
+msgstr "还没有收藏。选“混合”，再点签语即可收藏。"
+
+msgid "options"
+msgstr "选项"
+
+msgid "modeMix"
+msgstr "混合"
+
+msgid "modeWise"
+msgstr "智慧"
+
+msgid "modeFunny"
+msgstr "幽默"
+
+msgid "modeShort"
+msgstr "短句"
+
+msgid "modeFavorites"
+msgstr "收藏"
+
+msgid "manageFavorites"
+msgstr "管理收藏"
+
+msgid "shareSaying"
+msgstr "分享签语"
+
+msgid "favoritesTitle"
+msgstr "收藏列表"
+
+msgid "editHint"
+msgstr "点一条签语即可移除"
+
+msgid "edit"
+msgstr "管理"
+
+msgid "done"
+msgstr "完成"
+
+msgid "shareTitle"
+msgstr "分享签语"
+
+msgid "shareHint"
+msgstr "用手机相机扫码"
+
+msgid "noShare"
+msgstr "还没有可分享的签语。请先打开一句签语。"
+
+msgid "largeTextOn"
+msgstr "大字：开"
+
+msgid "largeTextOff"
+msgstr "大字：关"
+
+msgid "back"
+msgstr "返回"
+
+msgid "language"
+msgstr "zh"
+
+msgid "widgetHint"
+msgstr "点击打开"

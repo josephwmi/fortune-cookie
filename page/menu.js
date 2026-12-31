@@ -1,6 +1,6 @@
 import { createWidget, widget, align, setStatusBarVisible } from '@zos/ui'
 import { getDeviceInfo, SCREEN_SHAPE_SQUARE } from '@zos/device'
-import { back } from '@zos/router'
+import { back, push } from '@zos/router'
 import { localStorage } from '@zos/storage'
 import { getText } from '@zos/i18n'
 
@@ -22,6 +22,8 @@ const SOURCE_COLOR = 0x9a9484
 
 const DEFAULT_TEXT = {
   options: 'OPTIONS',
+  manageFavorites: 'Manage favorites',
+  shareSaying: 'Share saying',
   modeMix: 'Mix',
   modeWise: 'Wise',
   modeFunny: 'Funny',
@@ -109,6 +111,8 @@ Page({
           favoriteCount +
           ')',
       },
+      { id: 'manage', name: t('manageFavorites') + ' (' + favoriteCount + ')' },
+      { id: 'share', name: t('shareSaying') },
       { id: 'large', name: t(large ? 'largeTextOn' : 'largeTextOff') },
       { id: 'back', name: t('back') },
     ]
@@ -179,6 +183,18 @@ Page({
             storageSet(KEY_MODE, MODE_FAVORITES)
           }
           back()
+          return
+        }
+        if (item.id === 'manage') {
+          try {
+            push({ url: 'page/favorites' })
+          } catch (error) {}
+          return
+        }
+        if (item.id === 'share') {
+          try {
+            push({ url: 'page/share' })
+          } catch (error) {}
           return
         }
         if (item.id === 'large') {

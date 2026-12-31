@@ -97,7 +97,7 @@ function comparableText(saying) {
   return base
     .replace(/^["\u2018\u201c]+|["\u2019\u201d]+$/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^a-z0-9\u4e00-\u9fff]+/g, ' ')
     .trim()
 }
 

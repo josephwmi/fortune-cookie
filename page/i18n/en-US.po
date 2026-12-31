@@ -37,6 +37,33 @@ msgstr "Short"
 msgid "modeFavorites"
 msgstr "Favorites"
 
+msgid "manageFavorites"
+msgstr "Manage favorites"
+
+msgid "shareSaying"
+msgstr "Share saying"
+
+msgid "favoritesTitle"
+msgstr "FAVORITES"
+
+msgid "editHint"
+msgstr "TAP A SAYING TO REMOVE IT"
+
+msgid "edit"
+msgstr "EDIT"
+
+msgid "done"
+msgstr "DONE"
+
+msgid "shareTitle"
+msgstr "SHARE SAYING"
+
+msgid "shareHint"
+msgstr "SCAN WITH PHONE CAMERA"
+
+msgid "noShare"
+msgstr "No saying to share yet. Open a saying first."
+
 msgid "largeTextOn"
 msgstr "Large text: On"
 
@@ -45,3 +72,9 @@ msgstr "Large text: Off"
 
 msgid "back"
 msgstr "Back"
+
+msgid "language"
+msgstr "en"
+
+msgid "widgetHint"
+msgstr "TAP TO OPEN"

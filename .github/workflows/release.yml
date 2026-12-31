@@ -44,6 +44,10 @@ jobs:
       - name: Check the quotes
         run: node scripts/check-quotes.mjs
 
+      # Every page translation file must hold the same strings.
+      - name: Check the translations
+        run: node scripts/check-i18n.mjs
+
       # scripts/build.sh forces --png2vg false and then checks the packaged
       # icon itself, so the build fails here on an iconless package.
       - name: Build the package
@@ -68,6 +72,10 @@ jobs:
       # Also checks the long attributed layout on the smallest round screen.
       - name: Run the small round benchmark
         run: node scripts/check-small-round.mjs
+
+      # Menu, favorites manager, share screen and daily widget.
+      - name: Run the page and widget checks
+        run: node bench/pages.mjs
 
       - name: Keep the package
         uses: actions/upload-artifact@v4
