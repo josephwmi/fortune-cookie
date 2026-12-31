@@ -40,7 +40,6 @@ const KEY_DAY = 'fortune.day'
 const KEY_LAST = 'fortune.last'
 const KEY_LAST_MODE = 'fortune.lastMode'
 const KEY_HISTORY = 'fortune.history'
-const KEY_PICK = 'fortune.pick'
 const HISTORY_LIMIT = 20
 const RECENT_LIMIT = 16
 
@@ -786,13 +785,15 @@ Page({
     const previousMode = mode
     const previousLarge = largeText
     loadSettings()
-    const pick = String(storageGet(KEY_PICK, ''))
-    if (pick) storageSet(KEY_PICK, '')
     if (largeText !== previousLarge) applyTextSize()
-    if (pick) {
-      mode = MODE_FAVORITES
-      storageSet(KEY_MODE, mode)
-      currentQuote = isFavorite(pick) ? pick : sampleQuote('', MODE_FAVORITES)
+    // A favorite chosen on the favorites page is already saved as the last
+    // favorite. Show it if it differs from the saying on screen now.
+    const chosen =
+      mode === MODE_FAVORITES && lastMode === mode && lastQuote && isFavorite(lastQuote)
+        ? lastQuote
+        : ''
+    if (chosen && chosen !== currentQuote) {
+      currentQuote = chosen
       prepared = prepareQuote(currentQuote)
       page = 0
       notice = ''

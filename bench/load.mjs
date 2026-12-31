@@ -744,6 +744,42 @@ pageConfig.onShow()
 if (probe.mode() !== 'mix') fail('could not return to Mix mode after the favorites check')
 say('  favorites ok     tap to save, tap to remove, Favorites view, 50 limit')
 
+// --- Selected favorite without a stored pick ----------------------------
+
+const pickOne = referenceQuotes[10]
+const pickTwo = referenceQuotes[11]
+storageData.set('fortune.favorites', [pickOne, pickTwo])
+storageData.set('fortune.last', pickTwo)
+storageData.set('fortune.lastMode', 'favorites')
+storageData.set('fortune.mode', 'favorites')
+storageData.set('fortune.day', today)
+storageData.delete('fortune.pick')
+pageConfig.onInit()
+if (probe.current() !== pickTwo) {
+  fail('a direct rebuild did not show the chosen favorite, got ' + JSON.stringify(probe.current().slice(0, 50)))
+}
+storageData.set('fortune.mode', 'mix')
+pageConfig.onShow()
+if (probe.mode() !== 'mix') {
+  fail('returning from the options menu switched the mood back to Favorites')
+}
+// Returning to an existing main page also shows a newly chosen favorite.
+storageData.set('fortune.mode', 'favorites')
+storageData.set('fortune.last', pickOne)
+storageData.set('fortune.lastMode', 'favorites')
+storageData.set('fortune.day', today)
+pageConfig.onShow()
+if (probe.current() !== pickOne || probe.mode() !== 'favorites') {
+  fail('onShow did not show the chosen favorite: ' + JSON.stringify(probe.current().slice(0, 50)))
+}
+if (storageData.get('fortune.pick')) fail('a stored pick was left behind')
+// Leave the page in Mix mode for the later sampling checks.
+storageData.delete('fortune.favorites')
+storageData.set('fortune.mode', 'mix')
+storageData.set('fortune.lastMode', 'mix')
+pageConfig.onShow()
+say('  chosen favorite ok rebuild and onShow show it, and no pick is stored')
+
 // --- Large text ----------------------------------------------------------
 
 const baseBefore = probe.quoteBox().baseSize

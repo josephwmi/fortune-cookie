@@ -8,7 +8,7 @@ const KEY_MODE = 'fortune.mode'
 const KEY_FAVORITES = 'fortune.favorites'
 const KEY_LAST = 'fortune.last'
 const KEY_LAST_MODE = 'fortune.lastMode'
-const KEY_PICK = 'fortune.pick'
+const KEY_DAY = 'fortune.day'
 const MODE_FAVORITES = 'favorites'
 const MAX_FAVORITES = 50
 
@@ -51,6 +51,15 @@ function storageSet(key, value) {
   try {
     localStorage.setItem(key, value)
   } catch (error) {}
+}
+
+function todayString() {
+  const now = new Date()
+  const month = now.getMonth() + 1
+  const day = now.getDate()
+  return (
+    now.getFullYear() + '-' + (month < 10 ? '0' : '') + month + '-' + (day < 10 ? '0' : '') + day
+  )
 }
 
 function loadFavorites() {
@@ -170,7 +179,9 @@ Page({
       storageSet(KEY_MODE, MODE_FAVORITES)
       storageSet(KEY_LAST, quote)
       storageSet(KEY_LAST_MODE, MODE_FAVORITES)
-      storageSet(KEY_PICK, quote)
+      // Treat this as today's last saying, so a fresh main page shows it even
+      // after midnight instead of replacing it with the daily saying.
+      storageSet(KEY_DAY, todayString())
       back()
     }
 

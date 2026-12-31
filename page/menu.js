@@ -1,6 +1,6 @@
-import { createWidget, widget, align, setStatusBarVisible } from '@zos/ui'
+import { createWidget, widget, prop, align, setStatusBarVisible } from '@zos/ui'
 import { getDeviceInfo, SCREEN_SHAPE_SQUARE } from '@zos/device'
-import { back, push } from '@zos/router'
+import { back, push, replace } from '@zos/router'
 import { localStorage } from '@zos/storage'
 import { getText } from '@zos/i18n'
 
@@ -57,6 +57,56 @@ function storageSet(key, value) {
   } catch (error) {}
 }
 
+let listWidget = null
+let menuItems = []
+
+function readFavoriteCount() {
+  const saved = storageGet(KEY_FAVORITES, [])
+  if (!Array.isArray(saved)) return 0
+  return saved.filter((item) => typeof item === 'string' && item).slice(0, MAX_FAVORITES).length
+}
+
+function makeMenuItems() {
+  const savedMode = storageGet(KEY_MODE, MODE_MIX)
+  const currentMode =
+    [MODE_MIX, MODE_WISE, MODE_FUNNY, MODE_SHORT, MODE_FAVORITES].indexOf(savedMode) >= 0
+      ? savedMode
+      : MODE_MIX
+  const largeText = !!storageGet(KEY_LARGE, false)
+  const favoriteCount = readFavoriteCount()
+  return [
+    { id: 'mode', value: MODE_MIX, name: (currentMode === MODE_MIX ? '* ' : '') + t('modeMix') },
+    { id: 'mode', value: MODE_WISE, name: (currentMode === MODE_WISE ? '* ' : '') + t('modeWise') },
+    { id: 'mode', value: MODE_FUNNY, name: (currentMode === MODE_FUNNY ? '* ' : '') + t('modeFunny') },
+    { id: 'mode', value: MODE_SHORT, name: (currentMode === MODE_SHORT ? '* ' : '') + t('modeShort') },
+    {
+      id: 'favorites',
+      name:
+        (currentMode === MODE_FAVORITES ? '* ' : '') +
+        t('modeFavorites') +
+        ' (' +
+        favoriteCount +
+        ')',
+    },
+    { id: 'manage', name: t('manageFavorites') + ' (' + favoriteCount + ')' },
+    { id: 'share', name: t('shareSaying') },
+    { id: 'large', name: t(largeText ? 'largeTextOn' : 'largeTextOff') },
+    { id: 'back', name: t('back') },
+  ]
+}
+
+function refreshMenu() {
+  menuItems = makeMenuItems()
+  if (!listWidget) return
+  try {
+    listWidget.setProperty(prop.UPDATE_DATA, {
+      data_array: menuItems,
+      data_count: menuItems.length,
+      on_page: 1,
+    })
+  } catch (error) {}
+}
+
 Page({
   build() {
     const info = getDeviceInfo()
@@ -86,36 +136,7 @@ Page({
     const itemHeight = Math.round(54 * scale)
     const itemSpace = Math.round(8 * scale)
 
-    const savedMode = storageGet(KEY_MODE, MODE_MIX)
-    const mode =
-      [MODE_MIX, MODE_WISE, MODE_FUNNY, MODE_SHORT, MODE_FAVORITES].indexOf(savedMode) >= 0
-        ? savedMode
-        : MODE_MIX
-    const large = !!storageGet(KEY_LARGE, false)
-    const savedFavorites = storageGet(KEY_FAVORITES, [])
-    const favoriteCount = Array.isArray(savedFavorites)
-      ? Math.min(savedFavorites.length, MAX_FAVORITES)
-      : 0
-
-    const items = [
-      { id: 'mode', value: MODE_MIX, name: (mode === MODE_MIX ? '* ' : '') + t('modeMix') },
-      { id: 'mode', value: MODE_WISE, name: (mode === MODE_WISE ? '* ' : '') + t('modeWise') },
-      { id: 'mode', value: MODE_FUNNY, name: (mode === MODE_FUNNY ? '* ' : '') + t('modeFunny') },
-      { id: 'mode', value: MODE_SHORT, name: (mode === MODE_SHORT ? '* ' : '') + t('modeShort') },
-      {
-        id: 'favorites',
-        name:
-          (mode === MODE_FAVORITES ? '* ' : '') +
-          t('modeFavorites') +
-          ' (' +
-          favoriteCount +
-          ')',
-      },
-      { id: 'manage', name: t('manageFavorites') + ' (' + favoriteCount + ')' },
-      { id: 'share', name: t('shareSaying') },
-      { id: 'large', name: t(large ? 'largeTextOn' : 'largeTextOff') },
-      { id: 'back', name: t('back') },
-    ]
+    menuItems = makeMenuItems()
 
     createWidget(widget.FILL_RECT, {
       x: 0,
@@ -137,7 +158,7 @@ Page({
       text: t('options'),
     })
 
-    createWidget(widget.SCROLL_LIST, {
+    listWidget = createWidget(widget.SCROLL_LIST, {
       x: listX,
       y: listY,
       w: listW,
@@ -169,17 +190,17 @@ Page({
         },
       ],
       item_config_count: 1,
-      data_array: items,
-      data_count: items.length,
+      data_array: menuItems,
+      data_count: menuItems.length,
       item_click_func: (list, index) => {
-        const item = items[index]
+        const item = menuItems[index]
         if (!item) return
         if (item.id === 'back') {
           back()
           return
         }
         if (item.id === 'favorites') {
-          if (favoriteCount > 0) {
+          if (readFavoriteCount() > 0) {
             storageSet(KEY_MODE, MODE_FAVORITES)
           }
           back()
@@ -187,7 +208,9 @@ Page({
         }
         if (item.id === 'manage') {
           try {
-            push({ url: 'page/favorites' })
+            // Replace the options page so Back from the list returns to the
+            // main page, not to the options page.
+            replace({ url: 'page/favorites' })
           } catch (error) {}
           return
         }
@@ -198,7 +221,7 @@ Page({
           return
         }
         if (item.id === 'large') {
-          storageSet(KEY_LARGE, !large)
+          storageSet(KEY_LARGE, !storageGet(KEY_LARGE, false))
           back()
           return
         }
@@ -210,5 +233,12 @@ Page({
     })
   },
 
-  onDestroy() {},
+  // Returning from the favorites page: show the current favorite counts.
+  onShow() {
+    refreshMenu()
+  },
+
+  onDestroy() {
+    listWidget = null
+  },
 })

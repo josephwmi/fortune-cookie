@@ -43,6 +43,7 @@ const secondQuote = quoteData.wisdom[1]
 const thirdQuote = quoteData.wisdom[2]
 
 let pushed = []
+let replaced = []
 let backCount = 0
 let mockLanguage = 'en'
 
@@ -55,6 +56,7 @@ function makeContext(extra = {}) {
     setStatusBarVisible: () => {},
     getText: (key) => (key === 'language' ? mockLanguage : key),
     push: (option) => pushed.push(option && option.url),
+    replace: (option) => replaced.push(option && option.url),
     back: () => {
       backCount += 1
     },
@@ -137,6 +139,7 @@ function within(width, height, item) {
 
 storageData.clear()
 pushed = []
+replaced = []
 backCount = 0
 storageData.set('fortune.favorites', [firstQuote, secondQuote])
 let context = makeContext()
@@ -150,15 +153,31 @@ if (!items.some((item) => item.id === 'manage')) fail('menu has no Manage favori
 if (!items.some((item) => item.id === 'share')) fail('menu has no Share saying row')
 const manageIndex = items.findIndex((item) => item.id === 'manage')
 lists[0].props.item_click_func(lists[0], manageIndex)
-if (pushed[pushed.length - 1] !== 'page/favorites') fail('Manage favorites did not open page/favorites')
+if (replaced[replaced.length - 1] !== 'page/favorites') {
+  fail('Manage favorites did not replace the options page with page/favorites')
+}
 const shareIndex = items.findIndex((item) => item.id === 'share')
 lists[0].props.item_click_func(lists[0], shareIndex)
 if (pushed[pushed.length - 1] !== 'page/share') fail('Share saying did not open page/share')
+
+// Returning from the favorites manager must refresh both favorite counts.
+storageData.set('fortune.favorites', [firstQuote])
+context.__page.onShow()
+items = lists[0].props.data_array || []
+const favoritesRow = items.find((item) => item.id === 'favorites')
+const manageRow = items.find((item) => item.id === 'manage')
+if (!favoritesRow || favoritesRow.name.indexOf('(1)') < 0) {
+  fail('Favorites count was not refreshed after favorites changed: ' + JSON.stringify(favoritesRow && favoritesRow.name))
+}
+if (!manageRow || manageRow.name.indexOf('(1)') < 0) {
+  fail('Manage favorites count was not refreshed after favorites changed: ' + JSON.stringify(manageRow && manageRow.name))
+}
 
 // --- Favorites manager ---------------------------------------------------
 
 storageData.clear()
 pushed = []
+replaced = []
 backCount = 0
 storageData.set('fortune.favorites', [firstQuote, secondQuote, thirdQuote])
 storageData.set('fortune.mode', 'mix')
@@ -169,9 +188,12 @@ lists = byType(context, 'widget.SCROLL_LIST')
 if (lists.length !== 1) fail('favorites page did not create a SCROLL_LIST')
 if ((lists[0].props.data_array || []).length !== 3) fail('favorites page did not list all three favorites')
 lists[0].props.item_click_func(lists[0], 1)
-if (storageData.get('fortune.pick') !== secondQuote) fail('tapping a favorite did not set the pick')
+if (storageData.get('fortune.last') !== secondQuote) fail('tapping a favorite did not save it as the last saying')
+if (storageData.get('fortune.lastMode') !== 'favorites') fail('tapping a favorite did not save its mode')
 if (storageData.get('fortune.mode') !== 'favorites') fail('tapping a favorite did not switch to Favorites mode')
-if (backCount !== 1) fail('tapping a favorite did not return to the main page')
+if (storageData.get('fortune.pick')) fail('tapping a favorite left a stored pick behind')
+if (replaced.length !== 0) fail('tapping a favorite used replace instead of Back: ' + JSON.stringify(replaced))
+if (backCount !== 1) fail('tapping a favorite did not return to the page below (the main page)')
 
 // Open in edit mode, remove the first favorite, then remove all.
 context = makeContext()
@@ -206,6 +228,7 @@ if (!emptyText) fail('empty favorites page did not show the empty message')
 
 storageData.clear()
 pushed = []
+replaced = []
 backCount = 0
 storageData.set('fortune.last', firstQuote)
 context = makeContext()
