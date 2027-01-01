@@ -17,6 +17,13 @@ export const WISE_CATEGORIES = [
   'prestonProverbs',
   'aesopMorals',
   'dhammapada',
+  'bibleProverbs',
+  'sundialMottoes',
+  'bookOfWiseSayings',
+  'epictetus',
+  'confucius',
+  'laRochefoucauld',
+  'poorRichard',
 ]
 
 export const FUNNY_CATEGORIES = [
@@ -31,6 +38,7 @@ export const FUNNY_CATEGORIES = [
   'sports',
   'pratchett',
   'knghtbrd',
+  'devilsDictionary',
 ]
 
 export const ZH_WISE_CATEGORIES = ['zhWise']
