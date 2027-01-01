@@ -237,19 +237,20 @@ Three public-domain Project Gutenberg editions add more sayings in v1.5.0.
 They join the Wise and Mix moods in their own categories, and near copies of
 existing sayings were removed before adding them:
 
-- `prestonProverbs` — 1,594 English proverbs from Thomas Preston's *A
+- `prestonProverbs` — 552 English proverbs from Thomas Preston's *A
   Dictionary of English Proverbs and Proverbial Phrases* ([Project Gutenberg
   ebook 39281][preston]).
-- `aesopMorals` — 104 short morals from *Three Hundred Aesop's Fables*,
+- `aesopMorals` — 54 short morals from *Three Hundred Aesop's Fables*,
   translated by George Fyler Townsend ([Project Gutenberg ebook 21][aesop]). Each
   one ends with ` -- Aesop`.
-- `dhammapada` — 407 verses from the *Dhammapada*, translated by F. Max Müller
+- `dhammapada` — 38 verses from the *Dhammapada*, translated by F. Max Müller
   ([Project Gutenberg ebook 2017][dhammapada]). Each one ends with ` --
   Dhammapada`.
 
 These Project Gutenberg editions are marked public domain in the USA. The
 selector dropped footnotes, text over 300 bytes and near copies of sayings
-already in the file.
+already in the file. A quality review then removed archaic, awkward and
+off-topic entries.
 
 The file was cleaned for a wide audience: sayings that were rude, sexual or
 abusive, IRC and mailing-list transcripts, and old computer jargon were removed,
@@ -258,5 +259,5 @@ categories. 83 general sayings were added to the `wisdom` category, and near
 copies of the same saying were merged down to the cleaner text. Four curated
 packs were added in v1.4.0: 17 modern wise sayings, 13 modern funny sayings, 48
 Chinese wise sayings and 25 Chinese folk sayings (歇后语). These curated sayings
-include an author or source after ` -- `. 13,255 sayings remain, each 1-300
+include an author or source after ` -- `. 11,794 sayings remain, each 1-300
 bytes long.
