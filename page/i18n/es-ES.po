@@ -1,0 +1,92 @@
+msgid "title"
+msgstr "FORTUNA"
+
+msgid "newFortune"
+msgstr "NUEVA FORTUNA"
+
+msgid "nextPage"
+msgstr "SIGUIENTE"
+
+msgid "chooseMood"
+msgstr "ELEGIR ÁNIMO"
+
+msgid "saved"
+msgstr "GUARDADA"
+
+msgid "favoritesFull"
+msgstr "FAVORITOS LLENOS"
+
+msgid "noFavorites"
+msgstr "Aún no hay frases guardadas. Elige Mezcla y toca una frase para guardarla."
+
+msgid "options"
+msgstr "MENÚ"
+
+msgid "modeMix"
+msgstr "Mezcla"
+
+msgid "modeWise"
+msgstr "Sabio"
+
+msgid "modeFunny"
+msgstr "Gracioso"
+
+msgid "modeShort"
+msgstr "Corto"
+
+msgid "modeFavorites"
+msgstr "Favoritos"
+
+msgid "manageFavorites"
+msgstr "Gestionar favoritos"
+
+msgid "shareSaying"
+msgstr "Compartir frase"
+
+msgid "favoritesTitle"
+msgstr "FAVORITOS"
+
+msgid "editHint"
+msgstr "TOCA UNA FRASE PARA QUITARLA"
+
+msgid "removedHint"
+msgstr "QUITADA. TOCA DESHACER."
+
+msgid "edit"
+msgstr "EDITAR"
+
+msgid "done"
+msgstr "LISTO"
+
+msgid "shareTitle"
+msgstr "COMPARTIR"
+
+msgid "shareHint"
+msgstr "ESCANEA CON EL MÓVIL"
+
+msgid "shareTooLong"
+msgstr "Esta frase es demasiado larga para un código QR. Elige una frase más corta."
+
+msgid "noShare"
+msgstr "Aún no hay frase para compartir. Abre una frase primero."
+
+msgid "largeTextOn"
+msgstr "Texto grande: Sí"
+
+msgid "largeTextOff"
+msgstr "Texto grande: No"
+
+msgid "favSortRecent"
+msgstr "Orden: Recientes"
+
+msgid "favSortAz"
+msgstr "Orden: A-Z"
+
+msgid "back"
+msgstr "Atrás"
+
+msgid "language"
+msgstr "es"
+
+msgid "widgetHint"
+msgstr "TOCA PARA ABRIR"

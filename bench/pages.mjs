@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Exercise the menu, favorites manager, share screen and daily widget in Node
 // with mocked Zepp OS modules. This catches broken navigation, stale favorite
-// lists and widget layout errors without a watch.
+// lists, missing undo/sort/large-text behavior and widget layout errors
+// without a watch.
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
@@ -38,9 +39,14 @@ const localStorage = {
 }
 
 const quoteData = JSON.parse(fs.readFileSync(path.join(root, 'assets', 'raw', 'quotes.json'), 'utf8'))
-const firstQuote = quoteData.wisdom[0]
-const secondQuote = quoteData.wisdom[1]
-const thirdQuote = quoteData.wisdom[2]
+const shortSayings = quoteData.wisdom.filter(
+  (value) => typeof value === 'string' && value.length >= 12 && value.length <= 32 && value.indexOf(' -- ') < 0
+)
+if (shortSayings.length < 3) fail('need three short sayings for the page checks')
+const firstQuote = shortSayings[0]
+const secondQuote = shortSayings[1]
+const thirdQuote = shortSayings[2]
+const longQuote = quoteData.wisdom.find((value) => Buffer.byteLength(value, 'utf8') > 260) || 'Long saying '.repeat(30).trim()
 
 let pushed = []
 let replaced = []
@@ -132,7 +138,47 @@ function byText(context, text) {
 function within(width, height, item) {
   const { x, y, w, h } = item.props
   if ([x, y, w, h].some((value) => typeof value !== 'number')) return true
-  return x >= 0 && y >= 0 && x + w <= width + 0.5 && y + h <= height + 0.5
+  if (x < 0 || y < 0 || x + w > width + 0.5 || y + h > height + 0.5) return false
+  if (PROFILE_SQUARE || item.type === 'widget.FILL_RECT') return true
+  // Round screens clip anything outside the circle, so every visible control,
+  // list and text box must keep all four corners inside it.
+  const centerX = width / 2
+  const centerY = height / 2
+  const radius = Math.min(width, height) / 2
+  return [
+    [x, y],
+    [x + w, y],
+    [x, y + h],
+    [x + w, y + h],
+  ].every(([cornerX, cornerY]) => Math.hypot(cornerX - centerX, cornerY - centerY) <= radius + 0.5)
+}
+
+function checkBounds(context, label) {
+  for (const item of context.created) {
+    if (!within(PROFILE_WIDTH, PROFILE_HEIGHT, item)) {
+      fail(
+        label +
+          ' placed a ' +
+          item.type +
+          ' outside the ' +
+          PROFILE_WIDTH +
+          'x' +
+          PROFILE_HEIGHT +
+          ' ' +
+          (PROFILE_SQUARE ? 'screen' : 'round screen') +
+          ': ' +
+          JSON.stringify(item.props).slice(0, 140)
+      )
+    }
+    const { x, y, w, h } = item.props
+    if ([x, y, w, h].every((value) => typeof value === 'number') && (w < 0 || h < 0)) {
+      fail(label + ' created a widget with a negative size: ' + JSON.stringify(item.props).slice(0, 140))
+    }
+  }
+}
+
+function button(context, text) {
+  return context.created.find((item) => item.type === 'widget.BUTTON' && item.props.text === text)
 }
 
 // --- Menu ---------------------------------------------------------------
@@ -146,11 +192,27 @@ let context = makeContext()
 evaluate('page/menu.js', context)
 if (!context.__page) fail('menu did not register a Page')
 context.__page.build()
+checkBounds(context, 'menu')
 let lists = byType(context, 'widget.SCROLL_LIST')
 if (lists.length !== 1) fail('menu did not create one SCROLL_LIST')
 let items = lists[0].props.data_array || []
 if (!items.some((item) => item.id === 'manage')) fail('menu has no Manage favorites row')
 if (!items.some((item) => item.id === 'share')) fail('menu has no Share saying row')
+if (!items.some((item) => item.id === 'sort')) fail('menu has no favorite sort row')
+let sortRow = items.find((item) => item.id === 'sort')
+if (sortRow.name.indexOf('Recent') < 0) fail('menu favorite sort did not default to Recent: ' + sortRow.name)
+
+const standardMenuTextSize = lists[0].props.item_config[0].text_view[0].text_size
+const sortIndex = items.findIndex((item) => item.id === 'sort')
+lists[0].props.item_click_func(lists[0], sortIndex)
+if (storageData.get('fortune.favSort') !== 'az') fail('sort row did not switch to A-Z')
+items = lists[0].props.data_array || []
+sortRow = items.find((item) => item.id === 'sort')
+if (!sortRow || String(sortRow.name).indexOf('A-Z') < 0) fail('sort row did not update after tapping it')
+if (pushed.length !== 0 || replaced.length !== 0) fail('sort row left the options menu')
+lists[0].props.item_click_func(lists[0], sortIndex)
+if (storageData.get('fortune.favSort') !== 'recent') fail('sort row did not switch back to Recent')
+
 const manageIndex = items.findIndex((item) => item.id === 'manage')
 lists[0].props.item_click_func(lists[0], manageIndex)
 if (replaced[replaced.length - 1] !== 'page/favorites') {
@@ -173,6 +235,37 @@ if (!manageRow || manageRow.name.indexOf('(1)') < 0) {
   fail('Manage favorites count was not refreshed after favorites changed: ' + JSON.stringify(manageRow && manageRow.name))
 }
 
+// Choosing Favorites with no saved sayings still changes the mood, so the
+// main page can show its empty-state message instead of staying in Mix.
+storageData.clear()
+backCount = 0
+context = makeContext()
+evaluate('page/menu.js', context)
+context.__page.build()
+lists = byType(context, 'widget.SCROLL_LIST')
+items = lists[0].props.data_array || []
+const emptyFavoritesIndex = items.findIndex((item) => item.id === 'favorites')
+lists[0].props.item_click_func(lists[0], emptyFavoritesIndex)
+if (storageData.get('fortune.mode') !== 'favorites') {
+  fail('choosing Favorites with no saved sayings did not change the mood')
+}
+if (backCount !== 1) fail('choosing Favorites did not return to the main page')
+
+// Large text enlarges the menu text and shows the on state.
+storageData.clear()
+storageData.set('fortune.large', true)
+context = makeContext()
+evaluate('page/menu.js', context)
+context.__page.build()
+checkBounds(context, 'large menu')
+lists = byType(context, 'widget.SCROLL_LIST')
+const largeMenuTextSize = lists[0].props.item_config[0].text_view[0].text_size
+if (!(largeMenuTextSize > standardMenuTextSize)) {
+  fail('Large text did not enlarge menu rows: ' + standardMenuTextSize + ' -> ' + largeMenuTextSize)
+}
+const largeRow = (lists[0].props.data_array || []).find((item) => item.id === 'large')
+if (!largeRow || largeRow.name.indexOf('On') < 0) fail('Large text row did not show On: ' + JSON.stringify(largeRow && largeRow.name))
+
 // --- Favorites manager ---------------------------------------------------
 
 storageData.clear()
@@ -184,9 +277,17 @@ storageData.set('fortune.mode', 'mix')
 context = makeContext()
 evaluate('page/favorites.js', context)
 context.__page.build()
+checkBounds(context, 'favorites page')
 lists = byType(context, 'widget.SCROLL_LIST')
 if (lists.length !== 1) fail('favorites page did not create a SCROLL_LIST')
-if ((lists[0].props.data_array || []).length !== 3) fail('favorites page did not list all three favorites')
+let favRows = lists[0].props.data_array || []
+if (favRows.length !== 3) fail('favorites page did not list all three favorites')
+if (favRows[0].name !== thirdQuote) fail('recent sort did not show the newest favorite first: ' + favRows[0].name)
+const favHeader = byText(context, 'FAVORITES (3)')
+if (!favHeader || favHeader.type !== 'widget.BUTTON') {
+  fail('favorites header is not one button that holds the title, hint and undo')
+}
+// Recent order is [third, second, first]; index 1 is the second favorite.
 lists[0].props.item_click_func(lists[0], 1)
 if (storageData.get('fortune.last') !== secondQuote) fail('tapping a favorite did not save it as the last saying')
 if (storageData.get('fortune.lastMode') !== 'favorites') fail('tapping a favorite did not save its mode')
@@ -195,24 +296,63 @@ if (storageData.get('fortune.pick')) fail('tapping a favorite left a stored pick
 if (replaced.length !== 0) fail('tapping a favorite used replace instead of Back: ' + JSON.stringify(replaced))
 if (backCount !== 1) fail('tapping a favorite did not return to the page below (the main page)')
 
-// Open in edit mode, remove the first favorite, then remove all.
+// A-Z sort changes only the list order.
+storageData.set('fortune.favSort', 'az')
 context = makeContext()
 evaluate('page/favorites.js', context)
 context.__page.build()
-let edit = context.created.find((item) => item.type === 'widget.BUTTON' && item.props.text === 'EDIT')
+checkBounds(context, 'A-Z favorites page')
+lists = byType(context, 'widget.SCROLL_LIST')
+favRows = lists[0].props.data_array || []
+if (favRows[0].name !== firstQuote || favRows[1].name !== secondQuote || favRows[2].name !== thirdQuote) {
+  fail('A-Z sort did not order the favorites: ' + JSON.stringify(favRows.map((item) => item.name)))
+}
+
+// Open in edit mode, remove the newest favorite, undo it, remove it again.
+storageData.delete('fortune.favSort')
+context = makeContext()
+evaluate('page/favorites.js', context)
+context.__page.build()
+checkBounds(context, 'edit favorites page')
+let edit = button(context, 'EDIT')
 if (!edit) fail('favorites page has no EDIT button')
 edit.props.click_func()
 lists = byType(context, 'widget.SCROLL_LIST')
-if (!String(lists[0].props.data_array[0].name).startsWith('× ')) {
+favRows = lists[0].props.data_array || []
+if (!String(favRows[0].name).startsWith('× ')) {
   fail('edit mode did not mark rows for removal')
 }
 lists[0].props.item_click_func(lists[0], 0)
 let stored = storageData.get('fortune.favorites')
-if (!Array.isArray(stored) || stored.length !== 2 || stored[0] !== secondQuote) {
-  fail('removing a favorite in edit mode did not update storage')
+if (!Array.isArray(stored) || stored.length !== 2 || stored[0] !== firstQuote || stored[1] !== secondQuote) {
+  fail('removing a favorite in edit mode did not update storage: ' + JSON.stringify(stored))
 }
 if (lists[0].props.data_array.length !== 2) fail('removing a favorite did not refresh the list')
-edit = context.created.find((item) => item.type === 'widget.BUTTON' && item.props.text === 'DONE')
+const undo = context.created.find(
+  (item) => item.type === 'widget.BUTTON' && String(item.props.text || '').indexOf('UNDO') >= 0
+)
+if (!undo) fail('undo button did not appear after removing a favorite')
+if (!context.created.some((item) => String(item.props.text || '').indexOf('REMOVED') >= 0)) {
+  fail('remove hint was not shown after removing a favorite')
+}
+if (context.created.some((item) => item !== undo && String(item.props.text || '').indexOf('FAVORITES') >= 0)) {
+  fail('a separate favorites title is still shown under the undo button')
+}
+checkBounds(context, 'favorites undo header')
+undo.props.click_func()
+stored = storageData.get('fortune.favorites')
+if (!Array.isArray(stored) || stored.length !== 3 || stored[0] !== firstQuote || stored[2] !== thirdQuote) {
+  fail('undo did not restore the removed favorite: ' + JSON.stringify(stored))
+}
+if (lists[0].props.data_array.length !== 3) fail('undo did not refresh the list')
+if (context.created.some((item) => item.type === 'widget.BUTTON' && String(item.props.text || '').indexOf('UNDO') >= 0)) {
+  fail('undo button stayed visible after restoring the favorite')
+}
+
+lists[0].props.item_click_func(lists[0], 0)
+stored = storageData.get('fortune.favorites')
+if (!Array.isArray(stored) || stored.length !== 2) fail('second removal in edit mode did not update storage')
+edit = button(context, 'DONE')
 if (!edit) fail('edit mode did not change EDIT to DONE')
 edit.props.click_func()
 if (storageData.get('fortune.favorites').length !== 2) fail('DONE changed the favorites list')
@@ -221,8 +361,28 @@ storageData.set('fortune.favorites', [])
 context = makeContext()
 evaluate('page/favorites.js', context)
 context.__page.build()
+checkBounds(context, 'empty favorites page')
 const emptyText = context.created.find((item) => item.props && String(item.props.text || '').indexOf('No saved') >= 0)
 if (!emptyText) fail('empty favorites page did not show the empty message')
+
+// Large text enlarges the favorites controls and list.
+storageData.clear()
+storageData.set('fortune.favorites', [firstQuote, secondQuote])
+context = makeContext()
+evaluate('page/favorites.js', context)
+context.__page.build()
+const standardFavTitle = byText(context, 'FAVORITES (2)')
+if (!standardFavTitle) fail('favorites page has no title')
+const standardFavSize = standardFavTitle.props.text_size
+storageData.set('fortune.large', true)
+context = makeContext()
+evaluate('page/favorites.js', context)
+context.__page.build()
+checkBounds(context, 'large favorites page')
+const largeFavTitle = byText(context, 'FAVORITES (2)')
+if (!largeFavTitle || !(largeFavTitle.props.text_size > standardFavSize)) {
+  fail('Large text did not enlarge the favorites page: ' + standardFavSize + ' -> ' + (largeFavTitle && largeFavTitle.props.text_size))
+}
 
 // --- Share screen --------------------------------------------------------
 
@@ -234,20 +394,60 @@ storageData.set('fortune.last', firstQuote)
 context = makeContext()
 evaluate('page/share.js', context)
 context.__page.build()
+checkBounds(context, 'share page')
 const qr = byType(context, 'widget.QRCODE')
 if (qr.length !== 1) fail('share page did not create one QR code')
 if (qr[0].props.content !== firstQuote) fail('share QR code does not hold the current saying')
 if (!within(PROFILE_WIDTH, PROFILE_HEIGHT, qr[0])) fail('share QR code is outside the screen')
-const backButton = context.created.find((item) => item.type === 'widget.BUTTON' && item.props.text === 'Back')
+const shareCaption = context.created.find(
+  (item) => item.type === 'widget.TEXT' && String(item.props.text || '').indexOf('SCAN') >= 0
+)
+if (!shareCaption) fail('share page has no caption under the QR code')
+if (qr[0].props.y + qr[0].props.h > shareCaption.props.y + 0.5) {
+  fail('share QR code overlaps its caption on the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' screen')
+}
+const backButton = button(context, 'Back')
 if (!backButton) fail('share page has no Back button')
+const standardShareSize = backButton.props.text_size
 backButton.props.click_func()
 if (backCount !== 1) fail('share Back did not go back')
+
+// A long saying must not make a dense QR code; it shows a clear message.
+storageData.set('fortune.last', longQuote)
+context = makeContext()
+evaluate('page/share.js', context)
+context.__page.build()
+checkBounds(context, 'long share page')
+if (byType(context, 'widget.QRCODE').length !== 0) fail('share page created a QR code for a long saying')
+if (!context.created.some((item) => String(item.props.text || '').indexOf('too long') >= 0)) {
+  fail('share page did not explain that the long saying is too long for a QR code')
+}
+
+// Large text enlarges the share controls too.
+storageData.set('fortune.last', firstQuote)
+storageData.set('fortune.large', true)
+context = makeContext()
+evaluate('page/share.js', context)
+context.__page.build()
+checkBounds(context, 'large share page')
+const largeBackButton = button(context, 'Back')
+if (!largeBackButton || !(largeBackButton.props.text_size > standardShareSize)) {
+  fail('Large text did not enlarge the share page: ' + standardShareSize + ' -> ' + (largeBackButton && largeBackButton.props.text_size))
+}
+const largeQr = byType(context, 'widget.QRCODE')[0]
+const largeCaption = context.created.find(
+  (item) => item.type === 'widget.TEXT' && String(item.props.text || '').indexOf('SCAN') >= 0
+)
+if (largeQr && (!largeCaption || largeQr.props.y + largeQr.props.h > largeCaption.props.y + 0.5)) {
+  fail('large-text share QR code overlaps its caption')
+}
 
 // --- Daily widget --------------------------------------------------------
 
 storageData.clear()
 pushed = []
-storageData.set('fortune.mode', 'mix')
+storageData.set('fortune.mode', 'favorites')
+storageData.set('fortune.favorites', [firstQuote])
 context = makeContext()
 const engineSource = stripModules(fs.readFileSync(path.join(root, 'page', 'quote-engine.js'), 'utf8'))
 const widgetSource = stripModules(fs.readFileSync(path.join(root, 'secondary-widget', 'index.js'), 'utf8'))
@@ -264,6 +464,7 @@ try {
 }
 if (!context.__widget) fail('daily widget did not register a SecondaryWidget')
 context.__widget.build()
+checkBounds(context, 'daily widget')
 const widgetTexts = context.created.filter((item) => item.type === 'widget.TEXT').map((item) => item.props.text)
 if (!widgetTexts.some((text) => typeof text === 'string' && text.length > 0)) {
   fail('daily widget drew no text')
@@ -272,11 +473,7 @@ const widgetQuote = context.created.find(
   (item) => item.type === 'widget.TEXT' && String(item.props.text || '').length > 20
 )
 if (!widgetQuote) fail('daily widget did not show a saying')
-for (const item of context.created) {
-  if (!within(PROFILE_WIDTH, PROFILE_HEIGHT, item)) {
-    fail('daily widget placed a ' + item.type + ' outside the screen: ' + JSON.stringify(item.props).slice(0, 120))
-  }
-}
+const standardWidgetSize = widgetQuote.props.text_size
 const background = context.created.find((item) => item.type === 'widget.FILL_RECT')
 if (!background || !background.listeners || !background.listeners['event.CLICK_DOWN']) {
   fail('daily widget background does not open the app on tap')
@@ -284,4 +481,20 @@ if (!background || !background.listeners || !background.listeners['event.CLICK_D
 background.listeners['event.CLICK_DOWN'][0]()
 if (pushed[pushed.length - 1] !== 'page/index') fail('daily widget tap did not open page/index')
 
-console.log('pages check ok: menu, favorites manager, share screen and daily widget (' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' ' + (PROFILE_SQUARE ? 'square' : 'round') + ')')
+// Large text enlarges the widget saying when the widget resumes.
+storageData.set('fortune.large', true)
+context.__widget.onResume()
+checkBounds(context, 'large daily widget')
+if (!(widgetQuote.props.text_size > standardWidgetSize)) {
+  fail('Large text did not enlarge the daily widget saying: ' + standardWidgetSize + ' -> ' + widgetQuote.props.text_size)
+}
+
+console.log(
+  'pages check ok: menu, favorites manager, share screen and daily widget (' +
+    PROFILE_WIDTH +
+    'x' +
+    PROFILE_HEIGHT +
+    ' ' +
+    (PROFILE_SQUARE ? 'square' : 'round') +
+    ')'
+)

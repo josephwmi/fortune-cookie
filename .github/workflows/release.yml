@@ -73,9 +73,10 @@ jobs:
       - name: Run the small round benchmark
         run: node scripts/check-small-round.mjs
 
-      # Menu, favorites manager, share screen and daily widget.
-      - name: Run the page and widget checks
-        run: node bench/pages.mjs
+      # Menu, favorites manager, share screen, daily widget, favorites return,
+      # Back behavior and menu counts on round and square screens.
+      - name: Run the page and layout checks
+        run: node scripts/check-page-layouts.mjs
 
       - name: Keep the package
         uses: actions/upload-artifact@v4

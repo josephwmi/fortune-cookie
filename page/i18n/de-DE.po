@@ -1,0 +1,92 @@
+msgid "title"
+msgstr "GLÜCKSKEKS"
+
+msgid "newFortune"
+msgstr "NEUES GLÜCK"
+
+msgid "nextPage"
+msgstr "WEITER"
+
+msgid "chooseMood"
+msgstr "STIMMUNG WÄHLEN"
+
+msgid "saved"
+msgstr "GESPEICHERT"
+
+msgid "favoritesFull"
+msgstr "FAVORITEN VOLL"
+
+msgid "noFavorites"
+msgstr "Noch keine Sprüche gespeichert. Wähle Mix und tippe auf einen Spruch, um ihn zu speichern."
+
+msgid "options"
+msgstr "MENÜ"
+
+msgid "modeMix"
+msgstr "Mix"
+
+msgid "modeWise"
+msgstr "Weise"
+
+msgid "modeFunny"
+msgstr "Lustig"
+
+msgid "modeShort"
+msgstr "Kurz"
+
+msgid "modeFavorites"
+msgstr "Favoriten"
+
+msgid "manageFavorites"
+msgstr "Favoriten verwalten"
+
+msgid "shareSaying"
+msgstr "Spruch teilen"
+
+msgid "favoritesTitle"
+msgstr "FAVORITEN"
+
+msgid "editHint"
+msgstr "TIPPEN ZUM ENTFERNEN"
+
+msgid "removedHint"
+msgstr "ENTFERNT. TIPPEN ZUM HOLEN."
+
+msgid "edit"
+msgstr "ÄNDERN"
+
+msgid "done"
+msgstr "FERTIG"
+
+msgid "shareTitle"
+msgstr "TEILEN"
+
+msgid "shareHint"
+msgstr "MIT HANDY SCANNEN"
+
+msgid "shareTooLong"
+msgstr "Dieser Spruch ist zu lang für einen QR-Code. Wähle einen kürzeren Spruch."
+
+msgid "noShare"
+msgstr "Noch kein Spruch zum Teilen. Öffne zuerst einen Spruch."
+
+msgid "largeTextOn"
+msgstr "Großer Text: An"
+
+msgid "largeTextOff"
+msgstr "Großer Text: Aus"
+
+msgid "favSortRecent"
+msgstr "Sortierung: Neu"
+
+msgid "favSortAz"
+msgstr "Sortierung: A-Z"
+
+msgid "back"
+msgstr "Zurück"
+
+msgid "language"
+msgstr "de"
+
+msgid "widgetHint"
+msgstr "TIPPEN ZUM ÖFFNEN"

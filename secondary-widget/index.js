@@ -119,9 +119,9 @@ function currentLanguage() {
 }
 
 let quoteEngine = null
-let widgetSettings = { mode: MODE_MIX, favorites: [] }
-let shownDay = ''
+let widgetSettings = { mode: MODE_MIX, favorites: [], large: false }
 let shownQuote = ''
+let shownLarge = false
 let quoteWidget = null
 let quoteLayout = null
 
@@ -132,7 +132,8 @@ function readSettings() {
   const favorites = Array.isArray(savedFavorites)
     ? savedFavorites.filter((item) => typeof item === 'string' && item).slice(0, MAX_FAVORITES)
     : []
-  return { mode, favorites }
+  const large = !!storageGet('fortune.large', false)
+  return { mode, favorites, large }
 }
 
 function dailyForWidget() {
@@ -150,7 +151,6 @@ function dailyForWidget() {
   if (mode === MODE_FAVORITES && widgetSettings.favorites.length === 0) mode = MODE_MIX
   let quote = quoteEngine.dailyQuote(day, mode)
   if (!quote) quote = FALLBACK_QUOTE
-  shownDay = day
   return quote
 }
 
@@ -160,7 +160,7 @@ function openApp() {
   } catch (error) {}
 }
 
-function layoutQuote(quote, width, height, round, scale) {
+function layoutQuote(quote, width, height, round, scale, largeText) {
   const headerY = Math.round(24 * scale)
   const headerHeight = Math.round(26 * scale)
   const hintY = height - Math.round(48 * scale)
@@ -183,8 +183,8 @@ function layoutQuote(quote, width, height, round, scale) {
     quote,
     boxWidth,
     boxHeight,
-    Math.round(34 * scale),
-    Math.round(20 * scale)
+    Math.round((largeText ? 40 : 34) * scale),
+    Math.round((largeText ? 28 : 20) * scale)
   )
   return {
     x: boxX,
@@ -220,6 +220,19 @@ SecondaryWidget({
       const hintY = height - Math.round(48 * scale)
       const hintHeight = Math.round(24 * scale)
       shownQuote = dailyForWidget()
+      shownLarge = widgetSettings.large
+
+      const safeSpan = (y, h) => {
+        if (!round) return { x: Math.round(20 * scale), w: width - Math.round(40 * scale) }
+        const radius = Math.min(width, height) / 2
+        const limit = radius - 2 * scale
+        const farthest = Math.max(Math.abs(y - height / 2), Math.abs(y + h - height / 2))
+        const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+        const w = Math.floor(half * 2)
+        return { x: Math.floor((width - w) / 2), w }
+      }
+      const titleSpan = safeSpan(headerY, headerHeight)
+      const hintSpan = safeSpan(hintY, hintHeight)
 
       const background = createWidget(widget.FILL_RECT, {
         x: 0,
@@ -233,9 +246,9 @@ SecondaryWidget({
       }
 
       const title = createWidget(widget.TEXT, {
-        x: round ? Math.round(width * 0.12) : Math.round(20 * scale),
+        x: titleSpan.x,
         y: headerY,
-        w: round ? Math.round(width * 0.76) : width - Math.round(40 * scale),
+        w: titleSpan.w,
         h: headerHeight,
         color: ACCENT_COLOR,
         text_size: Math.round(18 * scale),
@@ -247,7 +260,7 @@ SecondaryWidget({
         title.addEventListener(event.CLICK_DOWN, openApp)
       }
 
-      quoteLayout = layoutQuote(shownQuote, width, height, round, scale)
+      quoteLayout = layoutQuote(shownQuote, width, height, round, scale, shownLarge)
       quoteWidget = createWidget(widget.TEXT, {
         x: quoteLayout.x,
         y: quoteLayout.y,
@@ -265,9 +278,9 @@ SecondaryWidget({
       }
 
       const hint = createWidget(widget.TEXT, {
-        x: round ? Math.round(width * 0.12) : Math.round(20 * scale),
+        x: hintSpan.x,
         y: hintY,
-        w: round ? Math.round(width * 0.76) : width - Math.round(40 * scale),
+        w: hintSpan.w,
         h: hintHeight,
         color: SOURCE_COLOR,
         text_size: Math.round(14 * scale),
@@ -284,8 +297,10 @@ SecondaryWidget({
   onResume() {
     try {
       if (!quoteWidget || !quoteLayout) return
-      const day = todayString()
-      if (day === shownDay) return
+      const nextQuote = dailyForWidget()
+      if (nextQuote === shownQuote && widgetSettings.large === shownLarge) return
+      shownQuote = nextQuote
+      shownLarge = widgetSettings.large
       const info = getDeviceInfo()
       const width = info.width
       const height = info.height
@@ -296,10 +311,7 @@ SecondaryWidget({
         info.screenShape === undefined || info.screenShape === null
           ? width === height
           : !square
-      const nextQuote = dailyForWidget()
-      if (nextQuote === shownQuote) return
-      shownQuote = nextQuote
-      quoteLayout = layoutQuote(shownQuote, width, height, round, scale)
+      quoteLayout = layoutQuote(shownQuote, width, height, round, scale, shownLarge)
       quoteWidget.setProperty(prop.MORE, {
         x: quoteLayout.x,
         y: quoteLayout.y,

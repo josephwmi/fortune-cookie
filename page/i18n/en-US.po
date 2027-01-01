@@ -49,6 +49,9 @@ msgstr "FAVORITES"
 msgid "editHint"
 msgstr "TAP A SAYING TO REMOVE IT"
 
+msgid "removedHint"
+msgstr "REMOVED. TAP TO UNDO."
+
 msgid "edit"
 msgstr "EDIT"
 
@@ -61,6 +64,9 @@ msgstr "SHARE SAYING"
 msgid "shareHint"
 msgstr "SCAN WITH PHONE CAMERA"
 
+msgid "shareTooLong"
+msgstr "This saying is too long for a QR code. Pick a shorter saying to share."
+
 msgid "noShare"
 msgstr "No saying to share yet. Open a saying first."
 
@@ -69,6 +75,12 @@ msgstr "Large text: On"
 
 msgid "largeTextOff"
 msgstr "Large text: Off"
+
+msgid "favSortRecent"
+msgstr "Sort favorites: Recent"
+
+msgid "favSortAz"
+msgstr "Sort favorites: A-Z"
 
 msgid "back"
 msgstr "Back"

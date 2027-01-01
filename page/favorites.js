@@ -9,6 +9,8 @@ const KEY_FAVORITES = 'fortune.favorites'
 const KEY_LAST = 'fortune.last'
 const KEY_LAST_MODE = 'fortune.lastMode'
 const KEY_DAY = 'fortune.day'
+const KEY_LARGE = 'fortune.large'
+const KEY_FAV_SORT = 'fortune.favSort'
 const MODE_FAVORITES = 'favorites'
 const MAX_FAVORITES = 50
 
@@ -23,6 +25,7 @@ const SOURCE_COLOR = 0x9a9484
 const DEFAULT_TEXT = {
   favoritesTitle: 'FAVORITES',
   editHint: 'TAP A SAYING TO REMOVE IT',
+  removedHint: 'REMOVED. TAP TO UNDO.',
   edit: 'EDIT',
   done: 'DONE',
   back: 'Back',
@@ -62,6 +65,21 @@ function todayString() {
   )
 }
 
+function measuredWidth(text, size) {
+  let width = 0
+  for (let i = 0; i < text.length; i++) {
+    width += text.charCodeAt(i) >= 0x2e80 ? size : size * 0.58
+  }
+  return width
+}
+
+// Keeps the one-line header inside its pill on small round screens.
+function fitTextSize(text, maxSize, maxWidth) {
+  let size = maxSize
+  while (size > 9 && measuredWidth(text, size) > maxWidth) size -= 1
+  return size
+}
+
 function loadFavorites() {
   const saved = storageGet(KEY_FAVORITES, [])
   return Array.isArray(saved)
@@ -95,14 +113,19 @@ Page({
 
     let favorites = loadFavorites()
     let editing = false
+    let undo = null
     let listWidget = null
     let emptyWidget = null
-    let titleWidget = null
     let editWidget = null
+    let headerWidget = null
     const zh = t('language') === 'zh'
+    const largeText = !!storageGet(KEY_LARGE, false)
+    const fontScale = largeText ? 1.18 : 1
+    const textSize = (base) => Math.round(base * scale * fontScale)
+    const sortMode = storageGet(KEY_FAV_SORT, 'recent') === 'az' ? 'az' : 'recent'
 
     const headerY = Math.round(24 * scale)
-    const headerHeight = Math.round(26 * scale)
+    const headerHeight = Math.round((largeText ? 30 : 26) * scale)
     const buttonHeight = Math.round(52 * scale)
     const buttonY = height - Math.round(86 * scale)
     const side = round ? Math.round(width * 0.29) : Math.round(24 * scale)
@@ -114,11 +137,33 @@ Page({
     const itemSpace = Math.round(8 * scale)
     const gap = Math.round(8 * scale)
     const buttonW = Math.floor((areaW - gap) / 2)
+    const editX = areaX + buttonW + gap
+    let headerX = side
+    let headerW = areaW
+    if (round) {
+      const radius = Math.min(width, height) / 2
+      const limit = radius - 2 * scale
+      const farthest = Math.max(
+        Math.abs(headerY - height / 2),
+        Math.abs(headerY + headerHeight - height / 2)
+      )
+      const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+      headerW = Math.floor(half * 2)
+      headerX = Math.floor((width - headerW) / 2)
+    }
+
+    function orderedEntries() {
+      const entries = favorites.map((quote, index) => ({ quote, index }))
+      if (sortMode === 'az') entries.sort((a, b) => a.quote.localeCompare(b.quote))
+      else entries.reverse()
+      return entries
+    }
 
     function itemsForEditing() {
+      const ordered = orderedEntries()
       const list = []
-      for (let i = 0; i < favorites.length; i++) {
-        const quote = favorites[i]
+      for (let i = 0; i < ordered.length; i++) {
+        const quote = ordered[i].quote
         list.push({ name: (editing ? '× ' : '') + shortLabel(quote, zh) })
       }
       return list
@@ -140,22 +185,33 @@ Page({
           text: favorites.length === 0 ? t('noFavorites') : '',
         })
       }
-      if (titleWidget) {
-        titleWidget.setProperty(prop.MORE, {
-          text:
-            editing && favorites.length > 0
-              ? t('editHint')
-              : t('favoritesTitle') + ' (' + favorites.length + ')',
+      if (headerWidget) {
+        const label = undo
+          ? t('removedHint')
+          : editing && favorites.length > 0
+            ? t('editHint')
+            : t('favoritesTitle') + ' (' + favorites.length + ')'
+        headerWidget.setProperty(prop.MORE, {
+          x: headerX,
+          y: headerY,
+          w: headerW,
+          h: headerHeight,
+          radius: Math.round(headerHeight / 2),
+          text_size: fitTextSize(label, textSize(undo ? 16 : 18), headerW),
+          text: label,
+          color: undo ? ACCENT_TEXT_COLOR : ACCENT_COLOR,
+          normal_color: undo ? ACCENT_COLOR : BACKGROUND_COLOR,
+          press_color: undo ? ACCENT_PRESS_COLOR : BACKGROUND_COLOR,
         })
       }
       if (editWidget) {
         editWidget.setProperty(prop.MORE, {
-          x: areaX + buttonW + gap,
+          x: editX,
           y: buttonY,
           w: buttonW,
           h: buttonHeight,
           radius: Math.round(buttonHeight / 2),
-          text_size: Math.round(19 * scale),
+          text_size: textSize(19),
           text: editing ? t('done') : t('edit'),
         })
       }
@@ -167,11 +223,23 @@ Page({
       refresh()
     }
 
+    function undoRemove() {
+      if (!undo) return
+      const entry = undo
+      undo = null
+      const index = Math.min(Math.max(0, entry.index), favorites.length)
+      favorites.splice(index, 0, entry.quote)
+      storageSet(KEY_FAVORITES, favorites)
+      refresh()
+    }
+
     function chooseFavorite(list, index) {
-      const quote = favorites[index]
-      if (!quote) return
+      const entry = orderedEntries()[index]
+      if (!entry) return
+      const quote = entry.quote
       if (editing) {
-        favorites.splice(index, 1)
+        const removed = favorites.splice(entry.index, 1)[0]
+        if (typeof removed === 'string' && removed) undo = { quote: removed, index: entry.index }
         storageSet(KEY_FAVORITES, favorites)
         refresh()
         return
@@ -193,16 +261,20 @@ Page({
       color: BACKGROUND_COLOR,
     })
 
-    titleWidget = createWidget(widget.TEXT, {
-      x: round ? Math.round(width * 0.1) : Math.round(16 * scale),
+    // One button holds the title, edit hint and undo action, so the undo text
+    // can never cover a separate title widget.
+    headerWidget = createWidget(widget.BUTTON, {
+      x: headerX,
       y: headerY,
-      w: round ? Math.round(width * 0.8) : areaW,
+      w: headerW,
       h: headerHeight,
+      radius: Math.round(headerHeight / 2),
+      normal_color: BACKGROUND_COLOR,
+      press_color: BACKGROUND_COLOR,
       color: ACCENT_COLOR,
-      text_size: Math.round(18 * scale),
-      align_h: align.CENTER_H,
-      align_v: align.CENTER_V,
-      text: t('favoritesTitle') + ' (' + favorites.length + ')',
+      text_size: textSize(18),
+      text: '',
+      click_func: undoRemove,
     })
 
     const items = itemsForEditing()
@@ -228,7 +300,7 @@ Page({
               h: itemHeight,
               key: 'name',
               color: QUOTE_COLOR,
-              text_size: Math.round(18 * scale),
+              text_size: textSize(18),
               align_h: align.LEFT,
               align_v: align.CENTER_V,
             },
@@ -249,7 +321,7 @@ Page({
       w: areaW,
       h: listH,
       color: SOURCE_COLOR,
-      text_size: Math.round(20 * scale),
+      text_size: textSize(20),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
       text_style: text_style.WRAP,
@@ -265,13 +337,13 @@ Page({
       normal_color: ITEM_COLOR,
       press_color: 0x2a2a33,
       color: QUOTE_COLOR,
-      text_size: Math.round(19 * scale),
+      text_size: textSize(19),
       text: t('back'),
       click_func: () => back(),
     })
 
     editWidget = createWidget(widget.BUTTON, {
-      x: areaX + buttonW + gap,
+      x: editX,
       y: buttonY,
       w: buttonW,
       h: buttonHeight,
@@ -279,7 +351,7 @@ Page({
       normal_color: ACCENT_COLOR,
       press_color: ACCENT_PRESS_COLOR,
       color: ACCENT_TEXT_COLOR,
-      text_size: Math.round(19 * scale),
+      text_size: textSize(19),
       text: editing ? t('done') : t('edit'),
       click_func: toggleEdit,
     })
@@ -287,7 +359,4 @@ Page({
     refresh()
   },
 
-  onShow() {},
-
-  onDestroy() {},
 })

@@ -13,12 +13,12 @@ const MAX_FAVORITES = 50
 const KEY_MODE = 'fortune.mode'
 const KEY_LARGE = 'fortune.large'
 const KEY_FAVORITES = 'fortune.favorites'
+const KEY_FAV_SORT = 'fortune.favSort'
 
 const BACKGROUND_COLOR = 0x101014
 const ITEM_COLOR = 0x1c1c24
 const ACCENT_COLOR = 0xe8a33d
 const QUOTE_COLOR = 0xf4f0e6
-const SOURCE_COLOR = 0x9a9484
 
 const DEFAULT_TEXT = {
   options: 'OPTIONS',
@@ -31,6 +31,8 @@ const DEFAULT_TEXT = {
   modeFavorites: 'Favorites',
   largeTextOn: 'Large text: On',
   largeTextOff: 'Large text: Off',
+  favSortRecent: 'Sort favorites: Recent',
+  favSortAz: 'Sort favorites: A-Z',
   back: 'Back',
 }
 
@@ -66,6 +68,10 @@ function readFavoriteCount() {
   return saved.filter((item) => typeof item === 'string' && item).slice(0, MAX_FAVORITES).length
 }
 
+function readFavoriteSort() {
+  return storageGet(KEY_FAV_SORT, 'recent') === 'az' ? 'az' : 'recent'
+}
+
 function makeMenuItems() {
   const savedMode = storageGet(KEY_MODE, MODE_MIX)
   const currentMode =
@@ -89,6 +95,7 @@ function makeMenuItems() {
         ')',
     },
     { id: 'manage', name: t('manageFavorites') + ' (' + favoriteCount + ')' },
+    { id: 'sort', name: t(readFavoriteSort() === 'az' ? 'favSortAz' : 'favSortRecent') },
     { id: 'share', name: t('shareSaying') },
     { id: 'large', name: t(largeText ? 'largeTextOn' : 'largeTextOff') },
     { id: 'back', name: t('back') },
@@ -126,15 +133,31 @@ Page({
       } catch (error) {}
     }
 
+    const largeText = !!storageGet(KEY_LARGE, false)
     const headerY = Math.round(26 * scale)
-    const headerHeight = Math.round(24 * scale)
+    const headerHeight = Math.round((largeText ? 28 : 24) * scale)
     const side = round ? Math.round(width * 0.2) : Math.round(24 * scale)
+    let headerX = 0
+    let headerW = width
+    if (round) {
+      const radius = Math.min(width, height) / 2
+      const limit = radius - 2 * scale
+      const farthest = Math.max(
+        Math.abs(headerY - height / 2),
+        Math.abs(headerY + headerHeight - height / 2)
+      )
+      const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+      headerW = Math.floor(half * 2)
+      headerX = Math.floor((width - headerW) / 2)
+    }
     const listX = side
     const listW = width - side * 2
     const listY = headerY + headerHeight + Math.round(12 * scale)
     const listH = height - listY - Math.round((round ? 58 : 28) * scale)
     const itemHeight = Math.round(54 * scale)
     const itemSpace = Math.round(8 * scale)
+    const fontScale = largeText ? 1.18 : 1
+    const textSize = (base) => Math.round(base * scale * fontScale)
 
     menuItems = makeMenuItems()
 
@@ -147,12 +170,12 @@ Page({
     })
 
     createWidget(widget.TEXT, {
-      x: 0,
+      x: headerX,
       y: headerY,
-      w: width,
+      w: headerW,
       h: headerHeight,
       color: ACCENT_COLOR,
-      text_size: Math.round(19 * scale),
+      text_size: textSize(19),
       align_h: align.CENTER_H,
       align_v: align.CENTER_V,
       text: t('options'),
@@ -180,7 +203,7 @@ Page({
               h: itemHeight,
               key: 'name',
               color: QUOTE_COLOR,
-              text_size: Math.round(21 * scale),
+              text_size: textSize(21),
               align_h: align.CENTER_H,
               align_v: align.CENTER_V,
             },
@@ -200,9 +223,9 @@ Page({
           return
         }
         if (item.id === 'favorites') {
-          if (readFavoriteCount() > 0) {
-            storageSet(KEY_MODE, MODE_FAVORITES)
-          }
+          // The main page shows an empty-state message when no favorites are
+          // saved yet, so choosing Favorites always changes the mood.
+          storageSet(KEY_MODE, MODE_FAVORITES)
           back()
           return
         }
@@ -212,6 +235,11 @@ Page({
             // main page, not to the options page.
             replace({ url: 'page/favorites' })
           } catch (error) {}
+          return
+        }
+        if (item.id === 'sort') {
+          storageSet(KEY_FAV_SORT, readFavoriteSort() === 'az' ? 'recent' : 'az')
+          refreshMenu()
           return
         }
         if (item.id === 'share') {

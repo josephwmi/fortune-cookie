@@ -15,6 +15,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
+import { WISE_CATEGORIES, FUNNY_CATEGORIES } from '../scripts/category-groups.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -64,32 +65,6 @@ for (const value of Object.values(
 if (referenceQuotes.length === 0) fail('no quotes found in the reference file')
 const referenceSet = new Set(referenceQuotes)
 
-const WISE_CATEGORIES = [
-  'modernWise',
-  'wisdom',
-  'platitudes',
-  'tao',
-  'fortunes',
-  'love',
-  'education',
-  'science',
-  'work',
-  'law',
-  'medicine',
-]
-const FUNNY_CATEGORIES = [
-  'modernFunny',
-  'humorists',
-  'kids',
-  'zippy',
-  'riddles',
-  'definitions',
-  'food',
-  'pets',
-  'sports',
-  'pratchett',
-  'knghtbrd',
-]
 function categorySet(names) {
   const set = new Set()
   if (!referenceJson || Array.isArray(referenceJson)) return set

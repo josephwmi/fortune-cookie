@@ -49,6 +49,9 @@ msgstr "收藏列表"
 msgid "editHint"
 msgstr "点一条签语即可移除"
 
+msgid "removedHint"
+msgstr "已移除。点此撤销。"
+
 msgid "edit"
 msgstr "管理"
 
@@ -61,6 +64,9 @@ msgstr "分享签语"
 msgid "shareHint"
 msgstr "用手机相机扫码"
 
+msgid "shareTooLong"
+msgstr "这句签语太长，无法生成二维码。请选一句较短的签语分享。"
+
 msgid "noShare"
 msgstr "还没有可分享的签语。请先打开一句签语。"
 
@@ -69,6 +75,12 @@ msgstr "大字：开"
 
 msgid "largeTextOff"
 msgstr "大字：关"
+
+msgid "favSortRecent"
+msgstr "收藏排序：最近"
+
+msgid "favSortAz"
+msgstr "收藏排序：A-Z"
 
 msgid "back"
 msgstr "返回"

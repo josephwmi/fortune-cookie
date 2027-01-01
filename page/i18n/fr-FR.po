@@ -1,0 +1,92 @@
+msgid "title"
+msgstr "FORTUNE"
+
+msgid "newFortune"
+msgstr "NOUVELLE FORTUNE"
+
+msgid "nextPage"
+msgstr "SUIVANT"
+
+msgid "chooseMood"
+msgstr "CHOISIR HUMEUR"
+
+msgid "saved"
+msgstr "ENREGISTRÉ"
+
+msgid "favoritesFull"
+msgstr "FAVORIS PLEINS"
+
+msgid "noFavorites"
+msgstr "Aucune phrase enregistrée. Choisissez Mix, puis touchez une phrase pour l'enregistrer."
+
+msgid "options"
+msgstr "OPTIONS"
+
+msgid "modeMix"
+msgstr "Mix"
+
+msgid "modeWise"
+msgstr "Sage"
+
+msgid "modeFunny"
+msgstr "Drôle"
+
+msgid "modeShort"
+msgstr "Court"
+
+msgid "modeFavorites"
+msgstr "Favoris"
+
+msgid "manageFavorites"
+msgstr "Gérer les favoris"
+
+msgid "shareSaying"
+msgstr "Partager"
+
+msgid "favoritesTitle"
+msgstr "FAVORIS"
+
+msgid "editHint"
+msgstr "TOUCHEZ UNE PHRASE POUR L'EFFACER"
+
+msgid "removedHint"
+msgstr "SUPPRIMÉ. TAPER ANNULER."
+
+msgid "edit"
+msgstr "ÉDITER"
+
+msgid "done"
+msgstr "FINI"
+
+msgid "shareTitle"
+msgstr "PARTAGER"
+
+msgid "shareHint"
+msgstr "SCANNEZ AVEC LE PHONE"
+
+msgid "shareTooLong"
+msgstr "Cette phrase est trop longue pour un code QR. Choisissez une phrase plus courte."
+
+msgid "noShare"
+msgstr "Aucune phrase à partager. Ouvrez d'abord une phrase."
+
+msgid "largeTextOn"
+msgstr "Grand texte : Oui"
+
+msgid "largeTextOff"
+msgstr "Grand texte : Non"
+
+msgid "favSortRecent"
+msgstr "Tri : Récents"
+
+msgid "favSortAz"
+msgstr "Tri : A-Z"
+
+msgid "back"
+msgstr "Retour"
+
+msgid "language"
+msgstr "fr"
+
+msgid "widgetHint"
+msgstr "TOUCHEZ POUR OUVRIR"

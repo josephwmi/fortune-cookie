@@ -12,39 +12,16 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  WISE_CATEGORIES,
+  FUNNY_CATEGORIES,
+  ZH_WISE_CATEGORIES,
+  ZH_FUNNY_CATEGORIES,
+} from './category-groups.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const quotesPath = path.join(root, 'assets', 'raw', 'quotes.json')
 const indexPath = path.join(root, 'page', 'quote-index.js')
-
-const WISE_CATEGORIES = [
-  'modernWise',
-  'wisdom',
-  'platitudes',
-  'tao',
-  'fortunes',
-  'love',
-  'education',
-  'science',
-  'work',
-  'law',
-  'medicine',
-]
-const FUNNY_CATEGORIES = [
-  'modernFunny',
-  'humorists',
-  'kids',
-  'zippy',
-  'riddles',
-  'definitions',
-  'food',
-  'pets',
-  'sports',
-  'pratchett',
-  'knghtbrd',
-]
-const ZH_WISE_CATEGORIES = ['zhWise']
-const ZH_FUNNY_CATEGORIES = ['zhFunny']
 const ZH_CATEGORIES = ZH_WISE_CATEGORIES.concat(ZH_FUNNY_CATEGORIES)
 
 function fail(message) {

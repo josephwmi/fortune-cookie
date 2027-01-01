@@ -165,6 +165,7 @@ function applyTextSize() {
 // returns the key itself, which must never reach the screen.
 const DEFAULT_TEXT = {
   title: 'FORTUNE COOKIE',
+  options: 'OPTIONS',
   newFortune: 'NEW FORTUNE',
   nextPage: 'NEXT PAGE',
   chooseMood: 'CHOOSE MOOD',
@@ -582,23 +583,29 @@ Page({
     const margin = Math.round(30 * scale)
     const buttonHeight = Math.round(72 * scale)
     const quoteWidth = width - margin * 2
-    let buttonWidth = round ? Math.round(quoteWidth * 0.72) : quoteWidth
-    let buttonX = round ? Math.round((width - buttonWidth) / 2) : margin
-    let buttonY = height - Math.round(24 * scale) - buttonHeight
-    if (round) {
-      const radius = width / 2
-      const half = buttonWidth / 2
-      const bottom = radius + Math.sqrt(radius * radius - half * half) - 3 * scale
-      buttonY = Math.round(bottom) - buttonHeight
-    }
-    // The small Previous button sits left of the main button, inside the circle.
+    // The Previous and New Fortune buttons share one row. On a round screen
+    // both must fit inside the circle at the row's bottom edge, so the row is
+    // centred and its full width sets the bottom position.
     const prevGap = Math.round(4 * scale)
-    let prevSize = round ? Math.round(48 * scale) : buttonHeight
-    let prevX = 0
-    let prevY = 0
+    let buttonWidth = quoteWidth
+    let buttonX = margin
+    let buttonY = height - Math.round(24 * scale) - buttonHeight
+    let prevSize = Math.round(64 * scale)
+    let prevX = margin
+    let prevY = buttonY
     if (round) {
-      prevX = buttonX - prevSize - prevGap
+      prevSize = Math.round(48 * scale)
+      buttonWidth = Math.round(quoteWidth * 0.6)
+      const rowWidth = prevSize + prevGap + buttonWidth
+      const rowX = Math.round((width - rowWidth) / 2)
+      const radius = width / 2
+      const half = rowWidth / 2
+      const bottom = radius + Math.sqrt(Math.max(0, radius * radius - half * half)) - 3 * scale
+      const rowBottom = Math.round(bottom)
+      buttonY = rowBottom - buttonHeight
+      prevX = rowX
       prevY = buttonY + Math.round((buttonHeight - prevSize) / 2)
+      buttonX = rowX + prevSize + prevGap
     } else {
       prevSize = Math.round(64 * scale)
       prevX = margin
@@ -607,8 +614,35 @@ Page({
       buttonWidth = quoteWidth - prevSize - Math.round(8 * scale)
     }
     const headerHeight = Math.round(24 * scale)
-    const headerY = Math.round(26 * scale)
+    const headerY = Math.round(30 * scale)
     const quoteY = headerY + headerHeight + Math.round(12 * scale)
+    // Put the visible Options button in the header. On a round screen the
+    // header row must stay inside the circle, so split its safe width between
+    // the title and the button.
+    const optionsGap = Math.round(4 * scale)
+    const optionsW = Math.round(66 * scale)
+    const pageCounterW = Math.round(96 * scale)
+    let titleX = margin
+    let titleW = quoteWidth
+    let optionsX = margin
+    if (round) {
+      const radius = Math.min(width, height) / 2
+      const limit = radius - 2 * scale
+      const farthest = Math.max(
+        Math.abs(headerY - height / 2),
+        Math.abs(headerY + headerHeight - height / 2)
+      )
+      const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+      const safeW = Math.floor(half * 2)
+      const safeX = Math.floor((width - safeW) / 2)
+      optionsX = safeX + safeW - optionsW
+      titleX = safeX
+      titleW = Math.max(1, optionsX - optionsGap - titleX)
+    } else {
+      optionsX = margin
+      titleX = margin + optionsW + optionsGap
+      titleW = Math.max(1, width - margin - pageCounterW - optionsGap - titleX)
+    }
     // Leave room between the attribution's last line and the button, so a
     // two-line source cannot touch the button's edge.
     const quoteBottom = buttonY - Math.round(26 * scale)
@@ -646,9 +680,9 @@ Page({
     })
 
     titleWidget = createWidget(widget.TEXT, {
-      x: round ? 0 : margin,
+      x: titleX,
       y: headerY,
-      w: round ? width : quoteWidth - Math.round(96 * scale),
+      w: titleW,
       h: headerHeight,
       color: ACCENT_COLOR,
       text_size: Math.round(19 * scale),
@@ -660,12 +694,40 @@ Page({
       titleWidget.addEventListener(event.CLICK_DOWN, openMenu)
     }
 
+    createWidget(widget.BUTTON, {
+      x: optionsX,
+      y: headerY,
+      w: optionsW,
+      h: headerHeight,
+      radius: Math.round(headerHeight / 2),
+      normal_color: ITEM_COLOR,
+      press_color: 0x2a2a33,
+      color: ACCENT_COLOR,
+      text_size: Math.round(13 * scale),
+      text: t('options'),
+      click_func: openMenu,
+    })
+
     // The top-right corner is outside the circle on round screens, so the page
     // counter moves to the bottom centre, in the gap left under the button.
+    const pageY = round ? height - Math.round(46 * scale) : headerY
+    let pageX = width - margin - pageCounterW
+    let pageW = pageCounterW
+    if (round) {
+      const radius = Math.min(width, height) / 2
+      const limit = radius - 2 * scale
+      const farthest = Math.max(
+        Math.abs(pageY - height / 2),
+        Math.abs(pageY + headerHeight - height / 2)
+      )
+      const half = farthest < limit ? Math.sqrt(limit * limit - farthest * farthest) : 0
+      pageW = Math.floor(half * 2)
+      pageX = Math.floor((width - pageW) / 2)
+    }
     pageWidget = createWidget(widget.TEXT, {
-      x: round ? 0 : width - margin - Math.round(96 * scale),
-      y: round ? height - Math.round(46 * scale) : headerY,
-      w: round ? width : Math.round(96 * scale),
+      x: pageX,
+      y: pageY,
+      w: pageW,
       h: headerHeight,
       color: SOURCE_COLOR,
       text_size: Math.round(15 * scale),

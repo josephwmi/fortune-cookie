@@ -238,7 +238,11 @@ if (withControlChars.length > 0) {
   )
 }
 if (duplicates.length > 0) {
-  console.warn('  warning: ' + duplicates.length + ' duplicate saying(s), e.g. ' + JSON.stringify(duplicates[0]))
+  problems.push(
+    duplicates.length +
+      ' duplicate saying(s), e.g. ' +
+      JSON.stringify(duplicates[0])
+  )
 }
 if (problems.length > 0) {
   for (const problem of problems) console.error('  ' + problem)
