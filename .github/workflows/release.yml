@@ -48,6 +48,11 @@ jobs:
       - name: Check the translations
         run: node scripts/check-i18n.mjs
 
+      # The import checker tests cover wrong-module aliases, namespace imports
+      # and the current app imports.
+      - name: Run the import checker tests
+        run: node --test scripts/check-imports.test.mjs
+
       # scripts/build.sh forces --png2vg false and then checks the packaged
       # icon itself, so the build fails here on an iconless package.
       - name: Build the package
