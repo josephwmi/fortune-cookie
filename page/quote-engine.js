@@ -1,3 +1,4 @@
+import { statAssetsSync, openAssetsSync, readSync, closeSync, O_RDONLY } from '@zos/fs'
 import { QUOTE_INDEX } from './quote-index.js'
 
 // Shared quote loader for the app page and the daily widget. The quotes live in

@@ -25,6 +25,9 @@ else
   exit 1
 fi
 
+# Fail when app code uses a Zepp OS API without importing it from @zos/*.
+node "$ROOT/scripts/check-imports.mjs"
+
 # Build the byte ranges for the mood menu from the current quotes.json.
 node "$ROOT/scripts/build-quote-index.mjs"
 

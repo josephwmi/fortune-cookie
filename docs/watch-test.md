@@ -66,15 +66,16 @@ Expected: Recent shows the newest favorited saying first. A-Z sorts the list by 
 2. Check the Options menu, main saying, favorites list, share screen and daily widget.
 3. Turn Large text off again.
 
-Expected: text is larger on every screen. Buttons and rows do not overlap or clip. The widget updates when it resumes or on the next day.
+Expected: text is larger on every screen. Buttons and rows do not overlap or clip. The Share hint wraps instead of clipping. The widget updates when it resumes or on the next day.
 
 ### 7. Share a short and a long saying
 
 1. Open a short saying, then open **OPTIONS** and **Share saying**.
 2. Scan the QR code with a phone camera.
-3. Open a long saying (near 300 bytes), then open **Share saying** again.
+3. Open a saying near 200 bytes, then open **Share saying** again.
+4. Open a long saying (near 300 bytes), then open **Share saying** again.
 
-Expected: the short saying scans correctly. The long saying shows the message that it is too long for a QR code, not a blank screen or a dense code.
+Expected: the short saying scans correctly. The 200-byte and 300-byte sayings show the message that they are too long for a QR code, not a blank screen, a dense code or a crash.
 
 ### 8. Languages
 

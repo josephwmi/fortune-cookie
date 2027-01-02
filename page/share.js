@@ -6,9 +6,11 @@ import { getText } from '@zos/i18n'
 
 const KEY_LAST = 'fortune.last'
 const KEY_LARGE = 'fortune.large'
-// A QR code with more data gets too dense for a watch screen and a phone
-// camera. Longer sayings stay readable as text on this screen instead.
-const MAX_QR_BYTES = 220
+// The watch QR widget allows at most 46 modules. QR version 7 has 45 modules
+// and, with level L, holds up to 154 bytes. Longer sayings need version 8 or
+// 9, which the widget cannot draw; on the simulator this crashes the watch.
+// They show a message instead.
+const MAX_QR_BYTES = 154
 const BACKGROUND_COLOR = 0x101014
 const ITEM_COLOR = 0x1c1c24
 const ACCENT_COLOR = 0xe8a33d
@@ -124,15 +126,23 @@ Page({
       text: t('shareTitle'),
     })
 
-    const captionY = buttonY - Math.round(30 * scale)
-    const captionHeight = Math.round(24 * scale * fontScale)
-    const qrTop = headerY + headerHeight + Math.round(10 * scale)
-    // Keep the QR code above the caption on every screen shape, so the code
-    // and its hint never overlap.
-    const qrSpace = Math.max(0, captionY - Math.round(8 * scale) - qrTop)
-    const qrSize = Math.min(Math.round(width * (round ? 0.56 : 0.66)), qrSpace)
+    const hintSize = textSize(14)
+    // The hint can wrap to two lines in some languages and with Large text.
+    const captionHeight = Math.round(hintSize * 1.4 * 2) + Math.round(2 * scale)
+    const captionY = buttonY - Math.round(4 * scale) - captionHeight
+    const qrTop = headerY + headerHeight + Math.round(8 * scale)
+    // Keep the QR code and its white border above the caption on every screen
+    // shape, so the code and its hint never overlap.
+    const qrMargin = Math.round(8 * scale)
+    const qrBottomLimit = captionY - Math.round(4 * scale)
+    const qrSpace = Math.max(0, qrBottomLimit - qrTop)
+    const qrSize = Math.min(
+      Math.round(width * (round ? 0.54 : 0.62)),
+      Math.max(0, qrSpace - qrMargin * 2)
+    )
     const qrX = Math.round((width - qrSize) / 2)
-    const qrY = Math.round(qrTop + Math.max(0, qrSpace - qrSize) / 2)
+    const qrBoxY = Math.round(qrTop + Math.max(0, qrSpace - qrSize - qrMargin * 2) / 2)
+    const qrY = qrBoxY + qrMargin
 
     let qrShown = false
     if (saying && !tooLong) {
@@ -143,6 +153,10 @@ Page({
           y: qrY,
           w: qrSize,
           h: qrSize,
+          bg_x: qrX - qrMargin,
+          bg_y: qrBoxY,
+          bg_w: qrSize + qrMargin * 2,
+          bg_h: qrSize + qrMargin * 2,
         })
         qrShown = true
       } catch (error) {}
@@ -168,9 +182,10 @@ Page({
         w: areaW,
         h: captionHeight,
         color: SOURCE_COLOR,
-        text_size: textSize(14),
+        text_size: hintSize,
         align_h: align.CENTER_H,
         align_v: align.CENTER_V,
+        text_style: text_style.WRAP,
         text: t('shareHint'),
       })
     } else if (tooLong) {

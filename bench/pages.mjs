@@ -181,6 +181,37 @@ function button(context, text) {
   return context.created.find((item) => item.type === 'widget.BUTTON' && item.props.text === text)
 }
 
+function checkShareLayout(context, label) {
+  const qrItem = byType(context, 'widget.QRCODE')[0]
+  const caption = context.created.find(
+    (item) => item.type === 'widget.TEXT' && String(item.props.text || '').indexOf('SCAN') >= 0
+  )
+  const back = button(context, 'Back')
+  if (!qrItem || !caption || !back) fail(label + ' is missing the QR code, hint or Back button')
+  const qr = qrItem.props
+  const hint = caption.props
+  const backProps = back.props
+  const bg = { x: qr.bg_x, y: qr.bg_y, w: qr.bg_w, h: qr.bg_h }
+  if (![bg.x, bg.y, bg.w, bg.h].every((value) => typeof value === 'number')) {
+    fail(label + ' QR code has no white background')
+  }
+  if (bg.w <= qr.w || bg.h <= qr.h) fail(label + ' QR background has no margin')
+  if (bg.x > qr.x || bg.y > qr.y || bg.x + bg.w < qr.x + qr.w || bg.y + bg.h < qr.y + qr.h) {
+    fail(label + ' QR code is not inside its white background')
+  }
+  if (!within(PROFILE_WIDTH, PROFILE_HEIGHT, { type: 'widget.QRCODE', props: bg })) {
+    fail(label + ' QR background is outside the screen')
+  }
+  if (qr.y + qr.h > hint.y + 0.5) fail(label + ' QR code overlaps its hint')
+  if (bg.y + bg.h > hint.y + 0.5) fail(label + ' QR background overlaps its hint')
+  if (hint.text_style !== 'text_style.WRAP') fail(label + ' share hint does not wrap')
+  if (hint.y + hint.h > backProps.y + 0.5) fail(label + ' share hint overlaps the Back button')
+  if (hint.h + 0.5 < hint.text_size * 1.4 * 2) {
+    fail(label + ' share hint box is too short for two lines')
+  }
+  return { qr: qrItem, caption, back }
+}
+
 // --- Menu ---------------------------------------------------------------
 
 storageData.clear()
@@ -395,19 +426,12 @@ context = makeContext()
 evaluate('page/share.js', context)
 context.__page.build()
 checkBounds(context, 'share page')
-const qr = byType(context, 'widget.QRCODE')
+const shareLayout = checkShareLayout(context, 'share page')
+const qr = [shareLayout.qr]
 if (qr.length !== 1) fail('share page did not create one QR code')
 if (qr[0].props.content !== firstQuote) fail('share QR code does not hold the current saying')
 if (!within(PROFILE_WIDTH, PROFILE_HEIGHT, qr[0])) fail('share QR code is outside the screen')
-const shareCaption = context.created.find(
-  (item) => item.type === 'widget.TEXT' && String(item.props.text || '').indexOf('SCAN') >= 0
-)
-if (!shareCaption) fail('share page has no caption under the QR code')
-if (qr[0].props.y + qr[0].props.h > shareCaption.props.y + 0.5) {
-  fail('share QR code overlaps its caption on the ' + PROFILE_WIDTH + 'x' + PROFILE_HEIGHT + ' screen')
-}
-const backButton = button(context, 'Back')
-if (!backButton) fail('share page has no Back button')
+const backButton = shareLayout.back
 const standardShareSize = backButton.props.text_size
 backButton.props.click_func()
 if (backCount !== 1) fail('share Back did not go back')
@@ -430,16 +454,39 @@ context = makeContext()
 evaluate('page/share.js', context)
 context.__page.build()
 checkBounds(context, 'large share page')
-const largeBackButton = button(context, 'Back')
+const largeShare = checkShareLayout(context, 'large share page')
+const largeBackButton = largeShare.back
 if (!largeBackButton || !(largeBackButton.props.text_size > standardShareSize)) {
   fail('Large text did not enlarge the share page: ' + standardShareSize + ' -> ' + (largeBackButton && largeBackButton.props.text_size))
 }
-const largeQr = byType(context, 'widget.QRCODE')[0]
-const largeCaption = context.created.find(
-  (item) => item.type === 'widget.TEXT' && String(item.props.text || '').indexOf('SCAN') >= 0
-)
-if (largeQr && (!largeCaption || largeQr.props.y + largeQr.props.h > largeCaption.props.y + 0.5)) {
-  fail('large-text share QR code overlaps its caption')
+
+// The QR widget crashes the watch for sayings that need QR version 8 or 9.
+// 154 bytes fits version 7; 155 bytes and a 209-byte saying must show the
+// message instead of reaching the QR widget.
+storageData.delete('fortune.large')
+const qrLimitQuote = 'a'.repeat(154)
+storageData.set('fortune.last', qrLimitQuote)
+context = makeContext()
+evaluate('page/share.js', context)
+context.__page.build()
+checkBounds(context, 'share page at QR limit')
+checkShareLayout(context, 'share page at QR limit')
+const limitQr = byType(context, 'widget.QRCODE')
+if (limitQr.length !== 1 || limitQr[0].props.content !== qrLimitQuote) {
+  fail('share page did not create a QR code for a 154-byte saying')
+}
+for (const bytes of [155, 209]) {
+  storageData.set('fortune.last', 'a'.repeat(bytes))
+  context = makeContext()
+  evaluate('page/share.js', context)
+  context.__page.build()
+  checkBounds(context, bytes + '-byte share page')
+  if (byType(context, 'widget.QRCODE').length !== 0) {
+    fail('share page created a QR code for a ' + bytes + '-byte saying')
+  }
+  if (!context.created.some((item) => String(item.props.text || '').indexOf('too long') >= 0)) {
+    fail('share page did not show the too-long message for a ' + bytes + '-byte saying')
+  }
 }
 
 // --- Daily widget --------------------------------------------------------

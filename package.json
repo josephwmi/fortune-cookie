@@ -6,7 +6,7 @@
   "license": "MIT",
   "scripts": {
     "build": "scripts/build.sh",
-    "check": "node scripts/build-quote-index.mjs && node scripts/check-quotes.mjs && node scripts/check-i18n.mjs && node scripts/check-version.mjs && node --expose-gc bench/load.mjs && node scripts/check-small-round.mjs && node scripts/check-page-layouts.mjs",
+    "check": "node scripts/build-quote-index.mjs && node scripts/check-imports.mjs && node --test scripts/check-imports.test.mjs && node scripts/check-quotes.mjs && node scripts/check-i18n.mjs && node scripts/check-version.mjs && node --expose-gc bench/load.mjs && node scripts/check-small-round.mjs && node scripts/check-page-layouts.mjs",
     "release": "scripts/publish-release.sh"
   },
   "devDependencies": {
